@@ -101,6 +101,14 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
 
+    def test_primary_navigation_promotes_intervention_entry(self) -> None:
+        response = self.client.get("/interventions/nouvelle")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            '<a class="primary-action" href="/interventions/nouvelle">Panne résolue</a>',
+            response.text,
+        )
+
     def test_reset_admin_password_replaces_the_existing_password(self) -> None:
         app.reset_admin_password("responsable", "nouveau-mot-de-passe-test")
         with app.SessionLocal() as db:
