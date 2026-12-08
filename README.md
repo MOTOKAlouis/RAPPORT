@@ -20,7 +20,7 @@ La commande de création du compte vous demandera un nom d’utilisateur et un m
 
 1. Connectez-vous sur `/admin/login`.
 2. Dans **Gestion**, ajoutez les techniciens, le catalogue matériel et le stock initial.
-3. Pour chaque technicien, créez un identifiant et un mot de passe d’au moins 12 caractères. Communiquez-les individuellement par un canal privé; le mot de passe est stocké sous forme hachée et peut être réinitialisé par le responsable.
+3. Pour chaque technicien, créez un identifiant et un mot de passe provisoire d’au moins 12 caractères. Communiquez-les individuellement par un canal privé; le mot de passe est stocké sous forme hachée. Le technicien devra le changer dès sa première connexion; le responsable peut réinitialiser l’accès.
 4. Partagez le lien `/techniciens/connexion` aux techniciens. Après connexion, le formulaire associe automatiquement l’intervention au compte utilisé.
 5. Consultez `/admin/rapport` pour saisir le commentaire mensuel et imprimer ou enregistrer le rapport en PDF.
 

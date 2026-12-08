@@ -13,7 +13,21 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from dotenv import load_dotenv
-from sqlalchemy import Date, ForeignKey, Integer, String, Text, create_engine, func, select, update
+from sqlalchemy import (
+    Boolean,
+    Date,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    create_engine,
+    func,
+    inspect,
+    select,
+    text,
+    true,
+    update,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -71,6 +85,9 @@ class TechnicianCredential(Base):
     username: Mapped[str] = mapped_column(String(80), unique=True)
     password_hash: Mapped[str] = mapped_column(String(256))
     session_version: Mapped[int] = mapped_column(Integer, default=1)
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true()
+    )
 
 
 class Intervention(Base):
@@ -108,7 +125,35 @@ class MonthlyReport(Base):
     manager_comment: Mapped[str] = mapped_column(Text, default="")
 
 
-Base.metadata.create_all(engine)
+def ensure_schema() -> None:
+    Base.metadata.create_all(engine)
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "ALTER TABLE technician_credentials "
+                    "ADD COLUMN IF NOT EXISTS must_change_password "
+                    "BOOLEAN NOT NULL DEFAULT TRUE"
+                )
+            )
+    elif engine.dialect.name == "sqlite":
+        columns = {
+            column["name"]
+            for column in inspect(engine).get_columns("technician_credentials")
+        }
+        if "must_change_password" not in columns:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "ALTER TABLE technician_credentials "
+                        "ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT TRUE"
+                    )
+                )
+    else:
+        raise RuntimeError(f"Database dialect not supported: {engine.dialect.name}")
+
+
+ensure_schema()
 
 app = FastAPI(title="Rapport d'interventions")
 app.add_middleware(
@@ -151,7 +196,11 @@ def require_admin(request: Request, db: Session) -> Administrator:
     return admin
 
 
-def require_technician(request: Request, db: Session) -> Technician:
+def require_technician(
+    request: Request,
+    db: Session,
+    allow_password_change: bool = False,
+) -> Technician:
     technician_id = request.session.get("technician_id")
     technician = db.get(Technician, technician_id) if technician_id else None
     credential = (
@@ -168,6 +217,11 @@ def require_technician(request: Request, db: Session) -> Technician:
         raise HTTPException(
             status_code=303,
             headers={"Location": "/techniciens/connexion"},
+        )
+    if credential.must_change_password and not allow_password_change:
+        raise HTTPException(
+            status_code=303,
+            headers={"Location": "/techniciens/mot-de-passe"},
         )
     return technician
 
@@ -390,6 +444,58 @@ def technician_logout(request: Request, token: str = Form(...)) -> RedirectRespo
     return RedirectResponse("/techniciens/connexion", status_code=303)
 
 
+@app.get("/techniciens/mot-de-passe", response_class=HTMLResponse)
+def technician_password_page(
+    request: Request, db: Session = Depends(get_db)
+) -> HTMLResponse:
+    technician = require_technician(request, db, allow_password_change=True)
+    credential = db.get(TechnicianCredential, technician.id)
+    return render(
+        request,
+        "technician_password.html",
+        technician=technician,
+        required=credential.must_change_password,
+        error=request.query_params.get("erreur"),
+    )
+
+
+@app.post("/techniciens/mot-de-passe")
+def technician_change_password(
+    request: Request,
+    token: str = Form(...),
+    current_password: str = Form(...),
+    new_password: str = Form(...),
+    password_confirmation: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    technician = require_technician(request, db, allow_password_change=True)
+    check_csrf(request, token)
+    credential = db.get(TechnicianCredential, technician.id)
+    if not verify_password(current_password, credential.password_hash):
+        return RedirectResponse(
+            "/techniciens/mot-de-passe?erreur=Mot%20de%20passe%20actuel%20incorrect",
+            status_code=303,
+        )
+    if len(new_password) < 12:
+        raise HTTPException(
+            status_code=400,
+            detail="Le nouveau mot de passe doit contenir au moins 12 caractères.",
+        )
+    if new_password != password_confirmation:
+        raise HTTPException(status_code=400, detail="Les mots de passe ne correspondent pas.")
+    if new_password == current_password:
+        raise HTTPException(
+            status_code=400,
+            detail="Choisissez un mot de passe différent du mot de passe provisoire.",
+        )
+    credential.password_hash = hash_password(new_password)
+    credential.must_change_password = False
+    credential.session_version += 1
+    db.commit()
+    request.session["technician_session_version"] = credential.session_version
+    return RedirectResponse("/interventions/nouvelle", status_code=303)
+
+
 @app.get("/admin", response_class=HTMLResponse)
 def admin_home(
     request: Request, db: Session = Depends(get_db)
@@ -582,6 +688,7 @@ def save_technician_account(
         credential.username = username
         credential.password_hash = hash_password(password)
         credential.session_version += 1
+        credential.must_change_password = True
     else:
         db.add(
             TechnicianCredential(

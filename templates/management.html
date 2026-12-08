@@ -9,7 +9,7 @@
 <div class="two-columns">
   <section>
     <h2>Techniciens</h2>
-    <p class="muted">Créez ou réinitialisez chaque accès. Le mot de passe doit contenir au moins 12 caractères.</p>
+    <p class="muted">Créez ou réinitialisez chaque accès. Le technicien devra changer ce mot de passe provisoire à sa prochaine connexion. Minimum : 12 caractères.</p>
     <form class="card compact-form" method="post" action="/admin/techniciens">
       <input type="hidden" name="token" value="{{ csrf_token }}">
       <label>Ajouter un technicien<input name="name" maxlength="120" required></label>
@@ -30,13 +30,13 @@
           <label>Identifiant
             <input name="username" maxlength="80" value="{{ account.username if account else '' }}" autocomplete="username" required>
           </label>
-          <label>{{ "Nouveau mot de passe" if account else "Mot de passe" }}
+          <label>Mot de passe provisoire
             <input name="password" type="password" minlength="12" autocomplete="new-password" required>
           </label>
           <label>Confirmer le mot de passe
             <input name="password_confirmation" type="password" minlength="12" autocomplete="new-password" required>
           </label>
-          <button class="button secondary small" type="submit">{{ "Modifier l’accès" if account else "Créer l’accès" }}</button>
+          <button class="button secondary small" type="submit">{{ "Réinitialiser l’accès" if account else "Créer l’accès" }}</button>
         </form>
         {% else %}
         <p class="muted">Réactivez ce technicien pour gérer son compte.</p>

@@ -22,6 +22,7 @@
       {% elif request.session.get("technician_id") %}
       <form class="inline" method="post" action="/techniciens/deconnexion">
         <input type="hidden" name="token" value="{{ csrf_token }}">
+        <a href="/techniciens/mot-de-passe">Mon mot de passe</a>
         <button class="nav-button" type="submit">Déconnexion</button>
       </form>
       {% else %}

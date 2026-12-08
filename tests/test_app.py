@@ -70,6 +70,18 @@ class InterventionFlowTests(unittest.TestCase):
             follow_redirects=False,
         )
         self.assertEqual(response.status_code, 303)
+        change_page = self.client.get("/techniciens/mot-de-passe")
+        changed = self.client.post(
+            "/techniciens/mot-de-passe",
+            data={
+                "token": self.csrf(change_page),
+                "current_password": "mot-de-passe-technicien-test",
+                "new_password": "mot-de-passe-technicien-personnel",
+                "password_confirmation": "mot-de-passe-technicien-personnel",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(changed.status_code, 303)
 
     def login_admin(self) -> None:
         login_page = self.client.get("/admin/login")
@@ -159,11 +171,52 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.headers["location"], "/techniciens/connexion")
 
-        self.login_technician()
+        login_page = self.client.get("/techniciens/connexion")
+        login = self.client.post(
+            "/techniciens/connexion",
+            data={
+                "token": self.csrf(login_page),
+                "username": "tech.test",
+                "password": "mot-de-passe-technicien-test",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(login.status_code, 303)
+        forced_change = self.client.get(
+            "/interventions/nouvelle", follow_redirects=False
+        )
+        self.assertEqual(forced_change.status_code, 303)
+        self.assertEqual(
+            forced_change.headers["location"], "/techniciens/mot-de-passe"
+        )
+        change_page = self.client.get("/techniciens/mot-de-passe")
+        self.assertIn("mot de passe provisoire", change_page.text)
+        changed = self.client.post(
+            "/techniciens/mot-de-passe",
+            data={
+                "token": self.csrf(change_page),
+                "current_password": "mot-de-passe-technicien-test",
+                "new_password": "mot-de-passe-technicien-personnel",
+                "password_confirmation": "mot-de-passe-technicien-personnel",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(changed.status_code, 303)
         form = self.client.get("/interventions/nouvelle")
         self.assertEqual(form.status_code, 200)
         self.assertIn("Technicien test", form.text)
         self.assertNotIn('name="technician_id"', form.text)
+        with app.SessionLocal() as db:
+            credential = db.get(app.TechnicianCredential, 1)
+            self.assertFalse(credential.must_change_password)
+            self.assertFalse(
+                app.verify_password("mot-de-passe-technicien-test", credential.password_hash)
+            )
+            self.assertTrue(
+                app.verify_password(
+                    "mot-de-passe-technicien-personnel", credential.password_hash
+                )
+            )
 
     def test_disabled_technician_cannot_log_in(self) -> None:
         self.login_technician()
@@ -203,6 +256,7 @@ class InterventionFlowTests(unittest.TestCase):
         with app.SessionLocal() as db:
             credential = db.get(app.TechnicianCredential, 1)
             self.assertEqual(credential.username, "tech.created")
+            self.assertTrue(credential.must_change_password)
             self.assertTrue(
                 app.verify_password("mot-de-passe-cree", credential.password_hash)
             )
@@ -218,10 +272,11 @@ class InterventionFlowTests(unittest.TestCase):
             },
         )
         self.assertEqual(login.status_code, 303)
-        self.assertEqual(
-            technician_client.get("/interventions/nouvelle").status_code,
-            200,
+        first_form = technician_client.get(
+            "/interventions/nouvelle", follow_redirects=False
         )
+        self.assertEqual(first_form.status_code, 303)
+        self.assertEqual(first_form.headers["location"], "/techniciens/mot-de-passe")
 
         page = self.client.get("/admin/gestion")
         response = self.client.post(
@@ -238,6 +293,7 @@ class InterventionFlowTests(unittest.TestCase):
         with app.SessionLocal() as db:
             credential = db.get(app.TechnicianCredential, 1)
             self.assertEqual(credential.username, "tech.updated")
+            self.assertTrue(credential.must_change_password)
             self.assertTrue(
                 app.verify_password("mot-de-passe-mis-a-jour", credential.password_hash)
             )
