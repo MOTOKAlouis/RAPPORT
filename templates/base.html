@@ -19,7 +19,13 @@
         <input type="hidden" name="token" value="{{ csrf_token }}">
         <button class="nav-button" type="submit">Déconnexion</button>
       </form>
+      {% elif request.session.get("technician_id") %}
+      <form class="inline" method="post" action="/techniciens/deconnexion">
+        <input type="hidden" name="token" value="{{ csrf_token }}">
+        <button class="nav-button" type="submit">Déconnexion</button>
+      </form>
       {% else %}
+      <a href="/techniciens/connexion">Connexion technicien</a>
       <a href="/admin/login">Connexion admin</a>
       {% endif %}
     </nav>

@@ -14,16 +14,17 @@ py -m venv .venv
 & ".\.venv\Scripts\python.exe" app.py
 ```
 
-La commande de création du compte vous demandera un nom d’utilisateur et un mot de passe. Une fois le serveur démarré, ouvrez `http://127.0.0.1:8000`. Le formulaire public se trouve à `/interventions/nouvelle`; la gestion et les rapports nécessitent une connexion administrateur.
+La commande de création du compte vous demandera un nom d’utilisateur et un mot de passe. Une fois le serveur démarré, ouvrez `http://127.0.0.1:8000`. Les techniciens se connectent sur `/techniciens/connexion`; la gestion et les rapports nécessitent une connexion administrateur.
 
 ## Premiers réglages
 
 1. Connectez-vous sur `/admin/login`.
 2. Dans **Gestion**, ajoutez les techniciens, le catalogue matériel et le stock initial.
-3. Partagez le lien `/interventions/nouvelle` aux techniciens.
-4. Consultez `/admin/rapport` pour saisir le commentaire mensuel et imprimer ou enregistrer le rapport en PDF.
+3. Pour chaque technicien, créez un identifiant et un mot de passe d’au moins 12 caractères. Communiquez-les individuellement par un canal privé; le mot de passe est stocké sous forme hachée et peut être réinitialisé par le responsable.
+4. Partagez le lien `/techniciens/connexion` aux techniciens. Après connexion, le formulaire associe automatiquement l’intervention au compte utilisé.
+5. Consultez `/admin/rapport` pour saisir le commentaire mensuel et imprimer ou enregistrer le rapport en PDF.
 
-Le compte administrateur se crée en ligne de commande et son mot de passe est stocké sous forme hachée. Le formulaire terrain est accessible sans compte; les pages de gestion et de rapports sont protégées.
+Le compte administrateur se crée en ligne de commande. Les techniciens doivent se connecter pour saisir une intervention; les pages de gestion et de rapports restent réservées à l’administration.
 
 ## Configuration et mise en ligne
 
@@ -63,4 +64,4 @@ Pour le développement local, le CLI Neon peut placer les identifiants dans `.en
 
    La commande vous demandera un nom et un mot de passe. Ne partagez pas la chaîne Neon et retirez-la de l’environnement après usage.
 
-**Limites du gratuit :** Render met le site en veille après 15 minutes sans visite; le premier chargement suivant peut prendre environ une minute. Neon Free suspend aussi sa base après une période d’inactivité et applique des quotas d’usage et de stockage. Ces offres conviennent à un essai, mais ne garantissent pas la disponibilité continue ni la sauvegarde à long terme. Vérifiez les limites actuelles de [Render](https://render.com/docs/free) et [Neon](https://neon.com/pricing) avant d’y stocker des données opérationnelles importantes. Les comptes d’hébergement et leurs secrets restent sous votre contrôle; aucun site public n’est encore créé ni publié.
+**Limites du gratuit :** Render met le site en veille après 15 minutes sans visite; le premier chargement suivant peut prendre environ une minute. Neon Free suspend aussi sa base après une période d’inactivité et applique des quotas d’usage et de stockage. Ces offres conviennent à un essai, mais ne garantissent pas la disponibilité continue ni la sauvegarde à long terme. Vérifiez les limites actuelles de [Render](https://render.com/docs/free) et [Neon](https://neon.com/pricing) avant d’y stocker des données opérationnelles importantes. Gardez les variables secrètes dans les réglages de l’hébergeur et vérifiez le service Render actif avant toute modification.

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Generator
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from dotenv import load_dotenv
@@ -62,6 +62,15 @@ class Administrator(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(80), unique=True)
     password_hash: Mapped[str] = mapped_column(String(256))
+
+
+class TechnicianCredential(Base):
+    __tablename__ = "technician_credentials"
+
+    technician_id: Mapped[int] = mapped_column(ForeignKey("technicians.id"), primary_key=True)
+    username: Mapped[str] = mapped_column(String(80), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    session_version: Mapped[int] = mapped_column(Integer, default=1)
 
 
 class Intervention(Base):
@@ -142,6 +151,27 @@ def require_admin(request: Request, db: Session) -> Administrator:
     return admin
 
 
+def require_technician(request: Request, db: Session) -> Technician:
+    technician_id = request.session.get("technician_id")
+    technician = db.get(Technician, technician_id) if technician_id else None
+    credential = (
+        db.get(TechnicianCredential, technician_id) if technician_id else None
+    )
+    if (
+        not technician
+        or not technician.active
+        or not credential
+        or credential.session_version != request.session.get("technician_session_version")
+    ):
+        request.session.pop("technician_id", None)
+        request.session.pop("technician_session_version", None)
+        raise HTTPException(
+            status_code=303,
+            headers={"Location": "/techniciens/connexion"},
+        )
+    return technician
+
+
 def render(request: Request, template: str, **context: object) -> HTMLResponse:
     return templates.TemplateResponse(
         request=request,
@@ -185,14 +215,12 @@ def health() -> dict[str, str]:
 
 @app.get("/interventions/nouvelle", response_class=HTMLResponse)
 def new_intervention(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
-    technicians = db.scalars(
-        select(Technician).where(Technician.active.is_(True)).order_by(Technician.name)
-    ).all()
+    technician = require_technician(request, db)
     materials = db.scalars(select(Material).order_by(Material.label)).all()
     return render(
         request,
         "intervention_form.html",
-        technicians=technicians,
+        technician=technician,
         materials=materials,
         today=date.today().isoformat(),
         error=request.query_params.get("erreur"),
@@ -204,7 +232,6 @@ def new_intervention(request: Request, db: Session = Depends(get_db)) -> HTMLRes
 def save_intervention(
     request: Request,
     token: str = Form(...),
-    technician_id: int = Form(...),
     intervention_date: str = Form(...),
     site: str = Form(...),
     comment: str = Form(...),
@@ -212,29 +239,33 @@ def save_intervention(
     quantities: list[int] = Form(default=[]),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
-    check_csrf(request, token)
-    if len(material_ids) != len(quantities):
-        raise HTTPException(status_code=400, detail="Lignes de matériel invalides.")
-    try:
-        parsed_date = date.fromisoformat(intervention_date)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="La date saisie est invalide.")
-    site, comment = site.strip(), comment.strip()
-    if not site or not comment:
-        raise HTTPException(status_code=400, detail="Le site et le commentaire sont obligatoires.")
-    if any(quantity < 0 for quantity in quantities):
-        raise HTTPException(status_code=400, detail="Les quantités ne peuvent pas être négatives.")
-
-    requested: dict[int, int] = {}
-    for material_id, quantity in zip(material_ids, quantities):
-        requested[material_id] = requested.get(material_id, 0) + quantity
-
     with db.begin():
-        technician = db.get(Technician, technician_id)
-        if not technician or not technician.active:
-            raise HTTPException(status_code=400, detail="Technicien invalide ou inactif.")
+        technician = require_technician(request, db)
+        check_csrf(request, token)
+        if len(material_ids) != len(quantities):
+            raise HTTPException(status_code=400, detail="Lignes de matériel invalides.")
+        try:
+            parsed_date = date.fromisoformat(intervention_date)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="La date saisie est invalide.")
+        site, comment = site.strip(), comment.strip()
+        if not site or not comment:
+            raise HTTPException(
+                status_code=400,
+                detail="Le site et le commentaire sont obligatoires.",
+            )
+        if any(quantity < 0 for quantity in quantities):
+            raise HTTPException(
+                status_code=400,
+                detail="Les quantités ne peuvent pas être négatives.",
+            )
+
+        requested: dict[int, int] = {}
+        for material_id, quantity in zip(material_ids, quantities):
+            requested[material_id] = requested.get(material_id, 0) + quantity
+
         intervention = Intervention(
-            technician_id=technician_id,
+            technician_id=technician.id,
             date=parsed_date,
             site=site,
             comment=comment,
@@ -272,6 +303,12 @@ def intervention_confirmation(
     intervention = db.get(Intervention, intervention_id)
     if not intervention:
         raise HTTPException(status_code=404, detail="Intervention introuvable.")
+    if request.session.get("admin_id"):
+        require_admin(request, db)
+    else:
+        technician = require_technician(request, db)
+        if intervention.technician_id != technician.id:
+            raise HTTPException(status_code=403, detail="Cette fiche ne vous appartient pas.")
     return render(request, "confirmation.html", intervention=intervention)
 
 
@@ -297,11 +334,60 @@ def login(
     return RedirectResponse("/admin", status_code=303)
 
 
+@app.get("/techniciens/connexion", response_class=HTMLResponse)
+def technician_login_page(request: Request) -> Response:
+    if request.session.get("technician_id"):
+        return RedirectResponse("/interventions/nouvelle", status_code=303)
+    return render(
+        request,
+        "technician_login.html",
+        error=request.query_params.get("erreur"),
+    )
+
+
+@app.post("/techniciens/connexion")
+def technician_login(
+    request: Request,
+    token: str = Form(...),
+    username: str = Form(...),
+    password: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    check_csrf(request, token)
+    credential = db.scalar(
+        select(TechnicianCredential).where(
+            TechnicianCredential.username == username.strip().lower()
+        )
+    )
+    technician = db.get(Technician, credential.technician_id) if credential else None
+    if (
+        not credential
+        or not technician
+        or not technician.active
+        or not verify_password(password, credential.password_hash)
+    ):
+        return RedirectResponse(
+            "/techniciens/connexion?erreur=Identifiants%20incorrects",
+            status_code=303,
+        )
+    request.session.clear()
+    request.session["technician_id"] = technician.id
+    request.session["technician_session_version"] = credential.session_version
+    return RedirectResponse("/interventions/nouvelle", status_code=303)
+
+
 @app.post("/admin/deconnexion")
 def logout(request: Request, token: str = Form(...)) -> RedirectResponse:
     check_csrf(request, token)
     request.session.clear()
     return RedirectResponse("/admin/login", status_code=303)
+
+
+@app.post("/techniciens/deconnexion")
+def technician_logout(request: Request, token: str = Form(...)) -> RedirectResponse:
+    check_csrf(request, token)
+    request.session.clear()
+    return RedirectResponse("/techniciens/connexion", status_code=303)
 
 
 @app.get("/admin", response_class=HTMLResponse)
@@ -405,11 +491,16 @@ def save_report_comment(
 def management(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     require_admin(request, db)
     technicians = db.scalars(select(Technician).order_by(Technician.name)).all()
+    credentials = {
+        credential.technician_id: credential
+        for credential in db.scalars(select(TechnicianCredential)).all()
+    }
     materials = db.scalars(select(Material).order_by(Material.label)).all()
     return render(
         request,
         "management.html",
         technicians=technicians,
+        credentials=credentials,
         materials=materials,
         message=request.query_params.get("message"),
     )
@@ -449,6 +540,61 @@ def toggle_technician(
     technician.active = not technician.active
     db.commit()
     return RedirectResponse("/admin/gestion", status_code=303)
+
+
+@app.post("/admin/techniciens/{technician_id}/compte")
+def save_technician_account(
+    request: Request,
+    technician_id: int,
+    token: str = Form(...),
+    username: str = Form(...),
+    password: str = Form(...),
+    password_confirmation: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    require_admin(request, db)
+    check_csrf(request, token)
+    technician = db.get(Technician, technician_id)
+    if not technician:
+        raise HTTPException(status_code=404, detail="Technicien introuvable.")
+    if not technician.active:
+        raise HTTPException(status_code=400, detail="Réactivez le technicien avant de gérer son compte.")
+    username = username.strip().lower()
+    if not username or len(username) > 80:
+        raise HTTPException(status_code=400, detail="Identifiant invalide.")
+    if len(password) < 12:
+        raise HTTPException(
+            status_code=400,
+            detail="Le mot de passe doit contenir au moins 12 caractères.",
+        )
+    if password != password_confirmation:
+        raise HTTPException(status_code=400, detail="Les mots de passe ne correspondent pas.")
+    other_account = db.scalar(
+        select(TechnicianCredential).where(
+            TechnicianCredential.username == username,
+            TechnicianCredential.technician_id != technician_id,
+        )
+    )
+    if other_account:
+        raise HTTPException(status_code=400, detail="Cet identifiant est déjà utilisé.")
+    credential = db.get(TechnicianCredential, technician_id)
+    if credential:
+        credential.username = username
+        credential.password_hash = hash_password(password)
+        credential.session_version += 1
+    else:
+        db.add(
+            TechnicianCredential(
+                technician_id=technician_id,
+                username=username,
+                password_hash=hash_password(password),
+            )
+        )
+    db.commit()
+    return RedirectResponse(
+        "/admin/gestion?message=Acc%C3%A8s%20technicien%20enregistr%C3%A9",
+        status_code=303,
+    )
 
 
 @app.post("/admin/materiels")

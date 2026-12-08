@@ -4,18 +4,11 @@
 <section class="page-heading">
   <p class="eyebrow">SAISIE TERRAIN</p>
   <h1>Nouvelle intervention</h1>
-  <p>Remplissez la fiche depuis votre téléphone. Les champs marqués * sont obligatoires.</p>
+  <p>Connecté comme <strong>{{ technician.name }}</strong>. Les champs marqués * sont obligatoires.</p>
 </section>
 {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
-{% if not technicians %}<div class="notice">Aucun technicien actif. Contactez le responsable.</div>{% else %}
 <form class="card form-stack" action="/interventions" method="post">
   <input type="hidden" name="token" value="{{ csrf_token }}">
-  <label>Technicien *
-    <select name="technician_id" required>
-      <option value="">Choisir un technicien</option>
-      {% for technician in technicians %}<option value="{{ technician.id }}">{{ technician.name }}</option>{% endfor %}
-    </select>
-  </label>
   <label>Date de l’intervention *
     <input type="date" name="intervention_date" value="{{ today }}" required>
   </label>
@@ -46,5 +39,4 @@
   </fieldset>
   <button class="button primary" type="submit">Enregistrer l’intervention</button>
 </form>
-{% endif %}
 {% endblock %}

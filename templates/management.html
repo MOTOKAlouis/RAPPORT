@@ -9,6 +9,7 @@
 <div class="two-columns">
   <section>
     <h2>Techniciens</h2>
+    <p class="muted">Créez ou réinitialisez chaque accès. Le mot de passe doit contenir au moins 12 caractères.</p>
     <form class="card compact-form" method="post" action="/admin/techniciens">
       <input type="hidden" name="token" value="{{ csrf_token }}">
       <label>Ajouter un technicien<input name="name" maxlength="120" required></label>
@@ -16,12 +17,30 @@
     </form>
     <div class="card list-card">
       {% for technician in technicians %}
-      <div class="list-row">
+      {% set account = credentials.get(technician.id) %}
+      <div class="list-row technician-item">
         <span>{{ technician.name }} <small class="{{ 'status-on' if technician.active else 'status-off' }}">{{ "Actif" if technician.active else "Inactif" }}</small></span>
         <form method="post" action="/admin/techniciens/{{ technician.id }}/statut">
           <input type="hidden" name="token" value="{{ csrf_token }}">
           <button class="button secondary small" type="submit">{{ "Désactiver" if technician.active else "Réactiver" }}</button>
         </form>
+        {% if technician.active %}
+        <form class="technician-account" method="post" action="/admin/techniciens/{{ technician.id }}/compte">
+          <input type="hidden" name="token" value="{{ csrf_token }}">
+          <label>Identifiant
+            <input name="username" maxlength="80" value="{{ account.username if account else '' }}" autocomplete="username" required>
+          </label>
+          <label>{{ "Nouveau mot de passe" if account else "Mot de passe" }}
+            <input name="password" type="password" minlength="12" autocomplete="new-password" required>
+          </label>
+          <label>Confirmer le mot de passe
+            <input name="password_confirmation" type="password" minlength="12" autocomplete="new-password" required>
+          </label>
+          <button class="button secondary small" type="submit">{{ "Modifier l’accès" if account else "Créer l’accès" }}</button>
+        </form>
+        {% else %}
+        <p class="muted">Réactivez ce technicien pour gérer son compte.</p>
+        {% endif %}
       </div>
       {% else %}<p class="muted">Aucun technicien.</p>{% endfor %}
     </div>

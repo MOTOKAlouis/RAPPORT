@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Connexion technicien{% endblock %}
+{% block content %}
+<section class="narrow">
+  <p class="eyebrow">ESPACE TECHNICIEN</p>
+  <h1>Connexion</h1>
+  <p>Connectez-vous pour saisir une intervention à votre nom.</p>
+  {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+  <form class="card form-stack" method="post" action="/techniciens/connexion">
+    <input type="hidden" name="token" value="{{ csrf_token }}">
+    <label>Identifiant
+      <input name="username" autocomplete="username" required>
+    </label>
+    <label>Mot de passe
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>
+    <button class="button primary" type="submit">Se connecter</button>
+  </form>
+</section>
+{% endblock %}

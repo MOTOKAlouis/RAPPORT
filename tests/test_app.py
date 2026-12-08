@@ -20,19 +20,30 @@ class InterventionFlowTests(unittest.TestCase):
         cls.client = TestClient(app.app)
 
     def setUp(self) -> None:
+        self.client.cookies.clear()
         with app.SessionLocal.begin() as db:
+            db.query(app.TechnicianCredential).delete()
             db.query(app.Consumption).delete()
             db.query(app.Intervention).delete()
             db.query(app.MonthlyReport).delete()
             db.query(app.Material).delete()
             db.query(app.Technician).delete()
             db.query(app.Administrator).delete()
-            db.add(app.Technician(name="Technicien test"))
+            technician = app.Technician(name="Technicien test")
             db.add(app.Material(label="Câble test", unit="m", stock=5))
             db.add(
                 app.Administrator(
                     username="responsable",
                     password_hash=app.hash_password("mot-de-passe-test-123"),
+                )
+            )
+            db.add(technician)
+            db.flush()
+            db.add(
+                app.TechnicianCredential(
+                    technician_id=technician.id,
+                    username="tech.test",
+                    password_hash=app.hash_password("mot-de-passe-technicien-test"),
                 )
             )
 
@@ -45,13 +56,42 @@ class InterventionFlowTests(unittest.TestCase):
     def csrf(self, response) -> str:
         return re.search(r'name="token" value="([^"]+)"', response.text).group(1)
 
+    def login_technician(self) -> None:
+        login_page = self.client.get("/techniciens/connexion", follow_redirects=False)
+        if login_page.status_code == 303:
+            return
+        response = self.client.post(
+            "/techniciens/connexion",
+            data={
+                "token": self.csrf(login_page),
+                "username": "tech.test",
+                "password": "mot-de-passe-technicien-test",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(response.status_code, 303)
+
+    def login_admin(self) -> None:
+        login_page = self.client.get("/admin/login")
+        response = self.client.post(
+            "/admin/login",
+            data={
+                "token": self.csrf(login_page),
+                "username": "responsable",
+                "password": "mot-de-passe-test-123",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(response.status_code, 303)
+
     def submit_intervention(self, quantity: int):
+        self.login_technician()
         page = self.client.get("/interventions/nouvelle")
         return self.client.post(
             "/interventions",
             data={
                 "token": self.csrf(page),
-                "technician_id": "1",
+                "technician_id": "999",
                 "intervention_date": "2026-12-01",
                 "site": "Site de test",
                 "comment": "Intervention de test",
@@ -69,6 +109,7 @@ class InterventionFlowTests(unittest.TestCase):
             self.assertEqual(db.get(app.Material, 1).stock, 2)
             self.assertEqual(db.query(app.Intervention).count(), 1)
             self.assertEqual(db.query(app.Consumption).one().quantity, 3)
+            self.assertEqual(db.query(app.Intervention).one().technician_id, 1)
 
         rejected = self.submit_intervention(3)
         self.assertEqual(rejected.status_code, 400)
@@ -102,12 +143,131 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertEqual(response.json(), {"status": "ok"})
 
     def test_primary_navigation_promotes_intervention_entry(self) -> None:
-        response = self.client.get("/interventions/nouvelle")
+        response = self.client.get("/interventions/nouvelle", follow_redirects=False)
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/techniciens/connexion")
+        response = self.client.get("/techniciens/connexion")
         self.assertEqual(response.status_code, 200)
         self.assertIn(
             '<a class="primary-action" href="/interventions/nouvelle">Panne résolue</a>',
             response.text,
         )
+
+    def test_technician_login_is_required_and_records_the_logged_in_technician(self) -> None:
+        unauthenticated = TestClient(app.app, follow_redirects=False)
+        response = unauthenticated.get("/interventions/nouvelle")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/techniciens/connexion")
+
+        self.login_technician()
+        form = self.client.get("/interventions/nouvelle")
+        self.assertEqual(form.status_code, 200)
+        self.assertIn("Technicien test", form.text)
+        self.assertNotIn('name="technician_id"', form.text)
+
+    def test_disabled_technician_cannot_log_in(self) -> None:
+        self.login_technician()
+        with app.SessionLocal.begin() as db:
+            db.get(app.Technician, 1).active = False
+        protected = self.client.get("/interventions/nouvelle", follow_redirects=False)
+        self.assertEqual(protected.status_code, 303)
+
+        login_page = self.client.get("/techniciens/connexion")
+        response = self.client.post(
+            "/techniciens/connexion",
+            data={
+                "token": self.csrf(login_page),
+                "username": "tech.test",
+                "password": "mot-de-passe-technicien-test",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn("/techniciens/connexion?erreur=", response.headers["location"])
+
+    def test_admin_can_create_or_reset_a_technician_account(self) -> None:
+        self.login_admin()
+        with app.SessionLocal.begin() as db:
+            db.delete(db.get(app.TechnicianCredential, 1))
+        page = self.client.get("/admin/gestion")
+        response = self.client.post(
+            "/admin/techniciens/1/compte",
+            data={
+                "token": self.csrf(page),
+                "username": "tech.created",
+                "password": "mot-de-passe-cree",
+                "password_confirmation": "mot-de-passe-cree",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(response.status_code, 303)
+        with app.SessionLocal() as db:
+            credential = db.get(app.TechnicianCredential, 1)
+            self.assertEqual(credential.username, "tech.created")
+            self.assertTrue(
+                app.verify_password("mot-de-passe-cree", credential.password_hash)
+            )
+
+        technician_client = TestClient(app.app, follow_redirects=False)
+        login_page = technician_client.get("/techniciens/connexion")
+        login = technician_client.post(
+            "/techniciens/connexion",
+            data={
+                "token": self.csrf(login_page),
+                "username": "tech.created",
+                "password": "mot-de-passe-cree",
+            },
+        )
+        self.assertEqual(login.status_code, 303)
+        self.assertEqual(
+            technician_client.get("/interventions/nouvelle").status_code,
+            200,
+        )
+
+        page = self.client.get("/admin/gestion")
+        response = self.client.post(
+            "/admin/techniciens/1/compte",
+            data={
+                "token": self.csrf(page),
+                "username": "tech.updated",
+                "password": "mot-de-passe-mis-a-jour",
+                "password_confirmation": "mot-de-passe-mis-a-jour",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(response.status_code, 303)
+        with app.SessionLocal() as db:
+            credential = db.get(app.TechnicianCredential, 1)
+            self.assertEqual(credential.username, "tech.updated")
+            self.assertTrue(
+                app.verify_password("mot-de-passe-mis-a-jour", credential.password_hash)
+            )
+            self.assertFalse(
+                app.verify_password("mot-de-passe-cree", credential.password_hash)
+            )
+        stale_session = technician_client.get(
+            "/interventions/nouvelle", follow_redirects=False
+        )
+        self.assertEqual(stale_session.status_code, 303)
+        technician_client.close()
+
+    def test_intervention_submission_requires_a_technician_session(self) -> None:
+        anonymous = TestClient(app.app, follow_redirects=False)
+        login_page = anonymous.get("/techniciens/connexion")
+        response = anonymous.post(
+            "/interventions",
+            data={
+                "token": self.csrf(login_page),
+                "technician_id": "1",
+                "intervention_date": "2026-12-01",
+                "site": "Site de test",
+                "comment": "Intervention non authentifiée",
+                "material_ids": ["1"],
+                "quantities": ["1"],
+            },
+        )
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/techniciens/connexion")
+        anonymous.close()
 
     def test_reset_admin_password_replaces_the_existing_password(self) -> None:
         app.reset_admin_password("responsable", "nouveau-mot-de-passe-test")
