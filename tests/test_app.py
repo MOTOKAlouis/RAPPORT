@@ -165,7 +165,7 @@ class InterventionFlowTests(unittest.TestCase):
             response.text,
         )
 
-    def test_technician_login_is_required_and_records_the_logged_in_technician(self) -> None:
+    def test_technician_login_is_required_and_password_change_is_forced(self) -> None:
         unauthenticated = TestClient(app.app, follow_redirects=False)
         response = unauthenticated.get("/interventions/nouvelle")
         self.assertEqual(response.status_code, 303)
@@ -204,7 +204,9 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertEqual(changed.status_code, 303)
         form = self.client.get("/interventions/nouvelle")
         self.assertEqual(form.status_code, 200)
-        self.assertIn("Technicien test", form.text)
+        self.assertIn("Les champs marqués * sont obligatoires.", form.text)
+        self.assertNotIn("SAISIE TERRAIN", form.text)
+        self.assertNotIn("Connecté comme", form.text)
         self.assertNotIn('name="technician_id"', form.text)
         with app.SessionLocal() as db:
             credential = db.get(app.TechnicianCredential, 1)

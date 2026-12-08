@@ -2,9 +2,8 @@
 {% block title %}Nouvelle intervention{% endblock %}
 {% block content %}
 <section class="page-heading">
-  <p class="eyebrow">SAISIE TERRAIN</p>
   <h1>Nouvelle intervention</h1>
-  <p>Connecté comme <strong>{{ technician.name }}</strong>. Les champs marqués * sont obligatoires.</p>
+  <p>Les champs marqués * sont obligatoires.</p>
 </section>
 {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
 <form class="card form-stack" action="/interventions" method="post">
