@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Intervention enregistrée{% endblock %}
+{% block content %}
+<section class="card confirmation">
+  <div class="success-mark">✓</div>
+  <p class="eyebrow">FICHE ENREGISTRÉE</p>
+  <h1>Merci, l’intervention est enregistrée.</h1>
+  <p>Référence <strong>#{{ intervention.id }}</strong></p>
+  <a class="button primary" href="/interventions/nouvelle">Saisir une autre intervention</a>
+</section>
+{% endblock %}

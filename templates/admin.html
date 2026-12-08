@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Administration{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <p class="eyebrow">ESPACE RESPONSABLE</p>
+  <h1>Administration</h1>
+  <p>Consultez les interventions récentes ou ouvrez le rapport du mois.</p>
+</section>
+<div class="action-grid no-print">
+  <a class="card action-card" href="/admin/rapport"><strong>Rapport mensuel</strong><span>Activité, consommations et impression A4</span></a>
+  <a class="card action-card" href="/admin/gestion"><strong>Gestion</strong><span>Techniciens, catalogue et niveaux de stock</span></a>
+</div>
+<h2>Interventions récentes</h2>
+{% if recent %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Date</th><th>Technicien</th><th>Client / site</th><th>Commentaire</th></tr></thead>
+  <tbody>{% for item in recent %}<tr><td>{{ item.date.strftime("%d/%m/%Y") }}</td><td>{{ item.technician.name }}</td><td>{{ item.site }}</td><td>{{ item.comment }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="muted">Aucune intervention enregistrée.</p>{% endif %}
+{% endblock %}

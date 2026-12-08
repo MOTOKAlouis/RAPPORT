@@ -1,0 +1,549 @@
+import argparse
+import getpass
+import hashlib
+import hmac
+import os
+import secrets
+from datetime import date, datetime
+from pathlib import Path
+from typing import Generator
+
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from dotenv import load_dotenv
+from sqlalchemy import Date, ForeignKey, Integer, String, Text, create_engine, func, select, update
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
+from starlette.middleware.sessions import SessionMiddleware
+
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env.local")
+load_dotenv(BASE_DIR / ".env")
+DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR / 'rapport.db'}")
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg://", 1)
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
+engine = create_engine(
+    DATABASE_URL,
+    connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {},
+    pool_pre_ping=True,
+)
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Technician(Base):
+    __tablename__ = "technicians"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    active: Mapped[bool] = mapped_column(default=True)
+    interventions: Mapped[list["Intervention"]] = relationship(back_populates="technician")
+
+
+class Material(Base):
+    __tablename__ = "materials"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    label: Mapped[str] = mapped_column(String(160), unique=True)
+    unit: Mapped[str] = mapped_column(String(40))
+    stock: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Administrator(Base):
+    __tablename__ = "administrators"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(80), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+
+
+class Intervention(Base):
+    __tablename__ = "interventions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    technician_id: Mapped[int] = mapped_column(ForeignKey("technicians.id"))
+    date: Mapped[date] = mapped_column(Date)
+    site: Mapped[str] = mapped_column(String(200))
+    comment: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=datetime.now)
+    technician: Mapped[Technician] = relationship(back_populates="interventions")
+    consumptions: Mapped[list["Consumption"]] = relationship(
+        back_populates="intervention", cascade="all, delete-orphan"
+    )
+
+
+class Consumption(Base):
+    __tablename__ = "consumptions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    intervention_id: Mapped[int] = mapped_column(ForeignKey("interventions.id"))
+    material_id: Mapped[int] = mapped_column(ForeignKey("materials.id"))
+    quantity: Mapped[int] = mapped_column(Integer)
+    intervention: Mapped[Intervention] = relationship(back_populates="consumptions")
+    material: Mapped[Material] = relationship()
+
+
+class MonthlyReport(Base):
+    __tablename__ = "monthly_reports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    year: Mapped[int] = mapped_column(Integer)
+    month: Mapped[int] = mapped_column(Integer)
+    manager_comment: Mapped[str] = mapped_column(Text, default="")
+
+
+Base.metadata.create_all(engine)
+
+app = FastAPI(title="Rapport d'interventions")
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=os.getenv("SESSION_SECRET", secrets.token_urlsafe(32)),
+    same_site="lax",
+    https_only=os.getenv("COOKIE_HTTPS_ONLY", "0") == "1",
+)
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+templates = Jinja2Templates(directory=BASE_DIR / "templates")
+
+
+def get_db() -> Generator[Session, None, None]:
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def csrf_token(request: Request) -> str:
+    token = request.session.get("csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        request.session["csrf_token"] = token
+    return token
+
+
+def check_csrf(request: Request, submitted: str) -> None:
+    expected = request.session.get("csrf_token", "")
+    if not expected or not hmac.compare_digest(expected, submitted):
+        raise HTTPException(status_code=403, detail="Formulaire expiré. Rechargez la page.")
+
+
+def require_admin(request: Request, db: Session) -> Administrator:
+    admin_id = request.session.get("admin_id")
+    admin = db.get(Administrator, admin_id) if admin_id else None
+    if not admin:
+        raise HTTPException(status_code=303, headers={"Location": "/admin/login"})
+    return admin
+
+
+def render(request: Request, template: str, **context: object) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request=request,
+        name=template,
+        context={"csrf_token": csrf_token(request), **context},
+    )
+
+
+def month_bounds(year: int, month: int) -> tuple[date, date]:
+    start = date(year, month, 1)
+    end = date(year + (month == 12), 1 if month == 12 else month + 1, 1)
+    return start, end
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1)
+    return f"{salt.hex()}:{digest.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        salt_hex, digest_hex = stored_hash.split(":", 1)
+        digest = hashlib.scrypt(
+            password.encode("utf-8"), salt=bytes.fromhex(salt_hex), n=2**14, r=8, p=1
+        )
+        return hmac.compare_digest(digest.hex(), digest_hex)
+    except (ValueError, TypeError):
+        return False
+
+
+@app.get("/", include_in_schema=False)
+def home() -> RedirectResponse:
+    return RedirectResponse("/interventions/nouvelle", status_code=303)
+
+
+@app.get("/health", include_in_schema=False)
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/interventions/nouvelle", response_class=HTMLResponse)
+def new_intervention(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    technicians = db.scalars(
+        select(Technician).where(Technician.active.is_(True)).order_by(Technician.name)
+    ).all()
+    materials = db.scalars(select(Material).order_by(Material.label)).all()
+    return render(
+        request,
+        "intervention_form.html",
+        technicians=technicians,
+        materials=materials,
+        today=date.today().isoformat(),
+        error=request.query_params.get("erreur"),
+        saved=None,
+    )
+
+
+@app.post("/interventions")
+def save_intervention(
+    request: Request,
+    token: str = Form(...),
+    technician_id: int = Form(...),
+    intervention_date: str = Form(...),
+    site: str = Form(...),
+    comment: str = Form(...),
+    material_ids: list[int] = Form(default=[]),
+    quantities: list[int] = Form(default=[]),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    check_csrf(request, token)
+    if len(material_ids) != len(quantities):
+        raise HTTPException(status_code=400, detail="Lignes de matériel invalides.")
+    try:
+        parsed_date = date.fromisoformat(intervention_date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="La date saisie est invalide.")
+    site, comment = site.strip(), comment.strip()
+    if not site or not comment:
+        raise HTTPException(status_code=400, detail="Le site et le commentaire sont obligatoires.")
+    if any(quantity < 0 for quantity in quantities):
+        raise HTTPException(status_code=400, detail="Les quantités ne peuvent pas être négatives.")
+
+    requested: dict[int, int] = {}
+    for material_id, quantity in zip(material_ids, quantities):
+        requested[material_id] = requested.get(material_id, 0) + quantity
+
+    with db.begin():
+        technician = db.get(Technician, technician_id)
+        if not technician or not technician.active:
+            raise HTTPException(status_code=400, detail="Technicien invalide ou inactif.")
+        intervention = Intervention(
+            technician_id=technician_id,
+            date=parsed_date,
+            site=site,
+            comment=comment,
+        )
+        db.add(intervention)
+        db.flush()
+        for material_id, quantity in requested.items():
+            if quantity == 0:
+                continue
+            result = db.execute(
+                update(Material)
+                .where(Material.id == material_id, Material.stock >= quantity)
+                .values(stock=Material.stock - quantity)
+            )
+            if result.rowcount != 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Matériel inconnu ou stock insuffisant. Aucune intervention n’a été enregistrée.",
+                )
+            db.add(
+                Consumption(
+                    intervention_id=intervention.id,
+                    material_id=material_id,
+                    quantity=quantity,
+                )
+            )
+        intervention_id = intervention.id
+    return RedirectResponse(f"/interventions/confirmation/{intervention_id}", status_code=303)
+
+
+@app.get("/interventions/confirmation/{intervention_id}", response_class=HTMLResponse)
+def intervention_confirmation(
+    request: Request, intervention_id: int, db: Session = Depends(get_db)
+) -> HTMLResponse:
+    intervention = db.get(Intervention, intervention_id)
+    if not intervention:
+        raise HTTPException(status_code=404, detail="Intervention introuvable.")
+    return render(request, "confirmation.html", intervention=intervention)
+
+
+@app.get("/admin/login", response_class=HTMLResponse)
+def login_page(request: Request) -> HTMLResponse:
+    return render(request, "login.html", error=request.query_params.get("erreur"))
+
+
+@app.post("/admin/login")
+def login(
+    request: Request,
+    token: str = Form(...),
+    username: str = Form(...),
+    password: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    check_csrf(request, token)
+    admin = db.scalar(select(Administrator).where(Administrator.username == username.strip()))
+    if not admin or not verify_password(password, admin.password_hash):
+        return RedirectResponse("/admin/login?erreur=Identifiants%20incorrects", status_code=303)
+    request.session.clear()
+    request.session["admin_id"] = admin.id
+    return RedirectResponse("/admin", status_code=303)
+
+
+@app.post("/admin/deconnexion")
+def logout(request: Request, token: str = Form(...)) -> RedirectResponse:
+    check_csrf(request, token)
+    request.session.clear()
+    return RedirectResponse("/admin/login", status_code=303)
+
+
+@app.get("/admin", response_class=HTMLResponse)
+def admin_home(
+    request: Request, db: Session = Depends(get_db)
+) -> HTMLResponse:
+    require_admin(request, db)
+    recent = db.scalars(
+        select(Intervention).order_by(Intervention.date.desc(), Intervention.id.desc()).limit(10)
+    ).all()
+    return render(request, "admin.html", recent=recent)
+
+
+@app.get("/admin/rapport", response_class=HTMLResponse)
+def monthly_report(
+    request: Request,
+    mois: int = date.today().month,
+    annee: int = date.today().year,
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    require_admin(request, db)
+    if not 1 <= mois <= 12 or not 2000 <= annee <= 2100:
+        raise HTTPException(status_code=400, detail="Période invalide.")
+    start, end = month_bounds(annee, mois)
+    interventions = db.scalars(
+        select(Intervention)
+        .where(Intervention.date >= start, Intervention.date < end)
+        .order_by(Intervention.date, Intervention.id)
+    ).all()
+    report = db.scalar(
+        select(MonthlyReport).where(
+            MonthlyReport.year == annee, MonthlyReport.month == mois
+        )
+    )
+    totals = db.execute(
+        select(
+            Material.id,
+            Material.label,
+            Material.unit,
+            Material.stock,
+            func.coalesce(func.sum(Consumption.quantity), 0),
+        )
+        .outerjoin(Consumption, Consumption.material_id == Material.id)
+        .outerjoin(Intervention, Intervention.id == Consumption.intervention_id)
+        .where(
+            (Intervention.id.is_(None))
+            | ((Intervention.date >= start) & (Intervention.date < end))
+        )
+        .group_by(Material.id)
+        .order_by(Material.label)
+    ).all()
+    technician_totals = db.execute(
+        select(Technician.name, func.count(Intervention.id))
+        .join(Intervention, Intervention.technician_id == Technician.id)
+        .where(Intervention.date >= start, Intervention.date < end)
+        .group_by(Technician.id)
+        .order_by(Technician.name)
+    ).all()
+    return render(
+        request,
+        "report.html",
+        year=annee,
+        month=mois,
+        interventions=interventions,
+        totals=totals,
+        technician_totals=technician_totals,
+        manager_comment=report.manager_comment if report else "",
+        issued_at=datetime.now().strftime("%d/%m/%Y %H:%M"),
+    )
+
+
+@app.post("/admin/rapport/commentaire")
+def save_report_comment(
+    request: Request,
+    token: str = Form(...),
+    mois: int = Form(...),
+    annee: int = Form(...),
+    commentaire: str = Form(""),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    require_admin(request, db)
+    check_csrf(request, token)
+    if not 1 <= mois <= 12 or not 2000 <= annee <= 2100:
+        raise HTTPException(status_code=400, detail="Période invalide.")
+    report = db.scalar(
+        select(MonthlyReport).where(
+            MonthlyReport.year == annee, MonthlyReport.month == mois
+        )
+    )
+    if report:
+        report.manager_comment = commentaire.strip()
+    else:
+        db.add(
+            MonthlyReport(year=annee, month=mois, manager_comment=commentaire.strip())
+        )
+    db.commit()
+    return RedirectResponse(f"/admin/rapport?mois={mois}&annee={annee}", status_code=303)
+
+
+@app.get("/admin/gestion", response_class=HTMLResponse)
+def management(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_admin(request, db)
+    technicians = db.scalars(select(Technician).order_by(Technician.name)).all()
+    materials = db.scalars(select(Material).order_by(Material.label)).all()
+    return render(
+        request,
+        "management.html",
+        technicians=technicians,
+        materials=materials,
+        message=request.query_params.get("message"),
+    )
+
+
+@app.post("/admin/techniciens")
+def add_technician(
+    request: Request,
+    token: str = Form(...),
+    name: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    require_admin(request, db)
+    check_csrf(request, token)
+    name = name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Le nom du technicien est obligatoire.")
+    if db.scalar(select(Technician).where(Technician.name == name)):
+        raise HTTPException(status_code=400, detail="Ce technicien existe déjà.")
+    db.add(Technician(name=name))
+    db.commit()
+    return RedirectResponse("/admin/gestion?message=Technicien%20ajouté", status_code=303)
+
+
+@app.post("/admin/techniciens/{technician_id}/statut")
+def toggle_technician(
+    request: Request,
+    technician_id: int,
+    token: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    require_admin(request, db)
+    check_csrf(request, token)
+    technician = db.get(Technician, technician_id)
+    if not technician:
+        raise HTTPException(status_code=404, detail="Technicien introuvable.")
+    technician.active = not technician.active
+    db.commit()
+    return RedirectResponse("/admin/gestion", status_code=303)
+
+
+@app.post("/admin/materiels")
+def add_material(
+    request: Request,
+    token: str = Form(...),
+    label: str = Form(...),
+    unit: str = Form(...),
+    stock: int = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    require_admin(request, db)
+    check_csrf(request, token)
+    label, unit = label.strip(), unit.strip()
+    if not label or not unit or stock < 0:
+        raise HTTPException(status_code=400, detail="Libellé, unité et stock valide requis.")
+    if db.scalar(select(Material).where(Material.label == label)):
+        raise HTTPException(status_code=400, detail="Ce matériel existe déjà.")
+    db.add(Material(label=label, unit=unit, stock=stock))
+    db.commit()
+    return RedirectResponse("/admin/gestion?message=Matériel%20ajouté", status_code=303)
+
+
+@app.post("/admin/materiels/{material_id}/stock")
+def adjust_stock(
+    request: Request,
+    material_id: int,
+    token: str = Form(...),
+    adjustment: int = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    require_admin(request, db)
+    check_csrf(request, token)
+    result = db.execute(
+        update(Material)
+        .where(Material.id == material_id, Material.stock + adjustment >= 0)
+        .values(stock=Material.stock + adjustment)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Matériel introuvable ou stock négatif.")
+    db.commit()
+    return RedirectResponse("/admin/gestion", status_code=303)
+
+
+def create_admin(username: str, password: str) -> None:
+    Base.metadata.create_all(engine)
+    with SessionLocal.begin() as db:
+        if db.scalar(select(Administrator).where(Administrator.username == username)):
+            raise SystemExit(f"L’administrateur « {username} » existe déjà.")
+        db.add(Administrator(username=username, password_hash=hash_password(password)))
+
+
+def reset_admin_password(username: str, password: str) -> None:
+    with SessionLocal.begin() as db:
+        admin = db.scalar(select(Administrator).where(Administrator.username == username))
+        if not admin:
+            raise SystemExit(f"L’administrateur « {username} » est introuvable.")
+        admin.password_hash = hash_password(password)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Application de rapports d'interventions")
+    admin_actions = parser.add_mutually_exclusive_group()
+    admin_actions.add_argument(
+        "--create-admin", action="store_true", help="Créer un compte administrateur"
+    )
+    admin_actions.add_argument(
+        "--reset-admin-password",
+        action="store_true",
+        help="Changer le mot de passe d’un compte administrateur",
+    )
+    args = parser.parse_args()
+    if args.create_admin or args.reset_admin_password:
+        username = input("Nom d’utilisateur administrateur : ").strip()
+        if not username:
+            raise SystemExit("Le nom d’utilisateur est obligatoire.")
+        password = getpass.getpass("Nouveau mot de passe (12 caractères minimum) : ")
+        if len(password) < 12:
+            raise SystemExit("Le mot de passe doit contenir au moins 12 caractères.")
+        confirmation = getpass.getpass("Confirmez le mot de passe : ")
+        if password != confirmation:
+            raise SystemExit("Les mots de passe ne correspondent pas.")
+        if args.create_admin:
+            create_admin(username, password)
+            print("Compte administrateur créé.")
+        else:
+            reset_admin_password(username, password)
+            print("Mot de passe administrateur modifié.")
+    else:
+        import uvicorn
+
+        uvicorn.run(
+            "app:app",
+            host="0.0.0.0",
+            port=int(os.getenv("PORT", "8000")),
+            reload=os.getenv("RELOAD", "0") == "1",
+        )

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Rapport mensuel {{ "%02d"|format(month) }}/{{ year }}{% endblock %}
+{% block content %}
+<section class="page-heading report-heading">
+  <div>
+    <p class="eyebrow">RAPPORT D’ACTIVITÉ</p>
+    <h1>{{ "%02d"|format(month) }}/{{ year }}</h1>
+    <p>Édité le {{ issued_at }} · {{ interventions|length }} intervention(s)</p>
+  </div>
+  <form class="period-picker no-print" method="get" action="/admin/rapport">
+    <label>Mois<input type="number" name="mois" min="1" max="12" value="{{ month }}"></label>
+    <label>Année<input type="number" name="annee" min="2000" max="2100" value="{{ year }}"></label>
+    <button class="button secondary" type="submit">Afficher</button>
+    <button class="button primary" type="button" onclick="window.print()">Imprimer / PDF</button>
+  </form>
+</section>
+<section class="report-section">
+  <h2>Synthèse matériel</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Matériel</th><th>Unité</th><th>Quantité utilisée</th><th>Stock actuel</th></tr></thead>
+    <tbody>{% for row in totals %}<tr><td>{{ row[1] }}</td><td>{{ row[2] }}</td><td>{{ row[4] }}</td><td>{{ row[3] }}</td></tr>{% else %}<tr><td colspan="4">Aucun matériel au catalogue.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+<section class="report-section">
+  <h2>Activité par technicien</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Technicien</th><th>Interventions</th></tr></thead>
+    <tbody>{% for row in technician_totals %}<tr><td>{{ row[0] }}</td><td>{{ row[1] }}</td></tr>{% else %}<tr><td colspan="2">Aucune intervention sur cette période.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+<section class="report-section">
+  <h2>Détail des interventions</h2>
+  {% for item in interventions %}
+    <article class="intervention-detail">
+      <div class="detail-title"><strong>{{ item.date.strftime("%d/%m/%Y") }} · {{ item.technician.name }}</strong><span>{{ item.site }}</span></div>
+      <p>{{ item.comment }}</p>
+      {% if item.consumptions %}<ul class="consumption-list">{% for consumption in item.consumptions %}<li>{{ consumption.material.label }} : {{ consumption.quantity }} {{ consumption.material.unit }}</li>{% endfor %}</ul>{% endif %}
+    </article>
+  {% else %}<p class="muted">Aucune intervention sur cette période.</p>{% endfor %}
+</section>
+<section class="report-section">
+  <h2>Commentaires & observations</h2>
+  <div class="manager-comment">{{ manager_comment or "Aucun commentaire du responsable." }}</div>
+  <form class="no-print form-stack comment-form" method="post" action="/admin/rapport/commentaire">
+    <input type="hidden" name="token" value="{{ csrf_token }}">
+    <input type="hidden" name="mois" value="{{ month }}">
+    <input type="hidden" name="annee" value="{{ year }}">
+    <label>Modifier le commentaire du responsable<textarea name="commentaire" rows="4">{{ manager_comment }}</textarea></label>
+    <button class="button secondary" type="submit">Enregistrer le commentaire</button>
+  </form>
+  <div class="signature"><span>Signature du responsable</span><span>Date :</span></div>
+</section>
+{% endblock %}

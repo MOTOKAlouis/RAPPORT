@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Rapport d’interventions{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar no-print">
+    <a class="brand" href="/">Interventions</a>
+    <nav>
+      <a href="/interventions/nouvelle">Saisir</a>
+      {% if request.session.get("admin_id") %}
+      <a href="/admin">Administration</a>
+      <a href="/admin/rapport">Rapports</a>
+      <a href="/admin/gestion">Gestion</a>
+      <form class="inline" method="post" action="/admin/deconnexion">
+        <input type="hidden" name="token" value="{{ csrf_token }}">
+        <button class="nav-button" type="submit">Déconnexion</button>
+      </form>
+      {% else %}
+      <a href="/admin/login">Connexion admin</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

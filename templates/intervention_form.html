@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Nouvelle intervention{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <p class="eyebrow">SAISIE TERRAIN</p>
+  <h1>Nouvelle intervention</h1>
+  <p>Remplissez la fiche depuis votre téléphone. Les champs marqués * sont obligatoires.</p>
+</section>
+{% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+{% if not technicians %}<div class="notice">Aucun technicien actif. Contactez le responsable.</div>{% else %}
+<form class="card form-stack" action="/interventions" method="post">
+  <input type="hidden" name="token" value="{{ csrf_token }}">
+  <label>Technicien *
+    <select name="technician_id" required>
+      <option value="">Choisir un technicien</option>
+      {% for technician in technicians %}<option value="{{ technician.id }}">{{ technician.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Date de l’intervention *
+    <input type="date" name="intervention_date" value="{{ today }}" required>
+  </label>
+  <label>Client / site *
+    <input type="text" name="site" maxlength="200" placeholder="Nom du client ou adresse du site" required>
+  </label>
+  <label>Commentaire terrain *
+    <textarea name="comment" rows="4" placeholder="Travaux réalisés, observations, suites à donner…" required></textarea>
+  </label>
+  <fieldset>
+    <legend>Matériel utilisé <span class="muted">(quantité à zéro si non utilisé)</span></legend>
+    {% if materials %}
+      <div class="material-list">
+      {% for material in materials %}
+        <label class="material-row">
+          <input type="hidden" name="material_ids" value="{{ material.id }}">
+          <span>{{ material.label }}</span>
+          <span class="quantity">
+            <input type="number" name="quantities" value="0" min="0" inputmode="numeric" aria-label="Quantité {{ material.label }}">
+            <small>{{ material.unit }}</small>
+          </span>
+        </label>
+      {% endfor %}
+      </div>
+    {% else %}
+      <p class="muted">Aucun matériel au catalogue. Une intervention sans matériel reste possible.</p>
+    {% endif %}
+  </fieldset>
+  <button class="button primary" type="submit">Enregistrer l’intervention</button>
+</form>
+{% endif %}
+{% endblock %}

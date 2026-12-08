@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Connexion administrateur{% endblock %}
+{% block content %}
+<section class="narrow">
+  <p class="eyebrow">ESPACE RESPONSABLE</p>
+  <h1>Connexion</h1>
+  {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+  <form class="card form-stack" method="post" action="/admin/login">
+    <input type="hidden" name="token" value="{{ csrf_token }}">
+    <label>Nom d’utilisateur<input name="username" autocomplete="username" required></label>
+    <label>Mot de passe<input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="button primary" type="submit">Se connecter</button>
+  </form>
+</section>
+{% endblock %}

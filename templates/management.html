@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Gestion{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <p class="eyebrow">ESPACE RESPONSABLE</p>
+  <h1>Gestion</h1>
+</section>
+{% if message %}<div class="notice">{{ message }}</div>{% endif %}
+<div class="two-columns">
+  <section>
+    <h2>Techniciens</h2>
+    <form class="card compact-form" method="post" action="/admin/techniciens">
+      <input type="hidden" name="token" value="{{ csrf_token }}">
+      <label>Ajouter un technicien<input name="name" maxlength="120" required></label>
+      <button class="button primary" type="submit">Ajouter</button>
+    </form>
+    <div class="card list-card">
+      {% for technician in technicians %}
+      <div class="list-row">
+        <span>{{ technician.name }} <small class="{{ 'status-on' if technician.active else 'status-off' }}">{{ "Actif" if technician.active else "Inactif" }}</small></span>
+        <form method="post" action="/admin/techniciens/{{ technician.id }}/statut">
+          <input type="hidden" name="token" value="{{ csrf_token }}">
+          <button class="button secondary small" type="submit">{{ "Désactiver" if technician.active else "Réactiver" }}</button>
+        </form>
+      </div>
+      {% else %}<p class="muted">Aucun technicien.</p>{% endfor %}
+    </div>
+  </section>
+  <section>
+    <h2>Catalogue & stock</h2>
+    <form class="card compact-form" method="post" action="/admin/materiels">
+      <input type="hidden" name="token" value="{{ csrf_token }}">
+      <label>Matériel<input name="label" maxlength="160" required></label>
+      <div class="form-pair"><label>Unité<input name="unit" maxlength="40" placeholder="m, pièce…" required></label><label>Stock initial<input name="stock" type="number" min="0" value="0" required></label></div>
+      <button class="button primary" type="submit">Ajouter au catalogue</button>
+    </form>
+    <div class="card list-card">
+      {% for material in materials %}
+      <div class="list-row stock-row">
+        <span><strong>{{ material.label }}</strong><small>Stock : {{ material.stock }} {{ material.unit }}</small></span>
+        <form class="inline-stock" method="post" action="/admin/materiels/{{ material.id }}/stock">
+          <input type="hidden" name="token" value="{{ csrf_token }}">
+          <input aria-label="Ajustement stock {{ material.label }}" name="adjustment" type="number" placeholder="+/-" required>
+          <button class="button secondary small" type="submit">Ajuster</button>
+        </form>
+      </div>
+      {% else %}<p class="muted">Aucun matériel au catalogue.</p>{% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}
