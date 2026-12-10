@@ -22,3 +22,19 @@ fieldset{border:0;border-top:1px solid var(--line);padding:20px 0 0;margin:0}leg
 @media print{body{background:#fff;color:#111;font-size:11pt}.no-print,.topbar{display:none!important}.container{max-width:none;margin:0;padding:0}.report-heading{display:block;margin-bottom:18px}.report-heading h1{font-size:24pt}.report-section{margin:18px 0;break-inside:avoid}.report-section h2{font-size:14pt}.table-wrap,.manager-comment{border-color:#aaa}table{font-size:9pt}th,td{padding:7px 8px;border-color:#ccc}th{background:#eee!important;print-color-adjust:exact}.intervention-detail{break-inside:avoid}.signature{margin-top:42px}.page-heading:not(.report-heading){margin-top:0}}
 .stock-summary table{font-size:10px}
 @media print{.stock-summary table{font-size:8pt}.stock-summary th,.stock-summary td{padding:5px 4px}}
+.interventions-table{table-layout:fixed;font-size:12px}
+.interventions-table .col-date{width:10%}
+.interventions-table .col-technician{width:15%}
+.interventions-table .col-site{width:18%}
+.interventions-table .col-comment{width:29%}
+.interventions-table .col-materials{width:28%}
+.intervention-comment{white-space:pre-wrap;overflow-wrap:anywhere}
+.intervention-material-list{margin:0;padding-left:16px}
+.intervention-material-list li+li{margin-top:3px}
+@media print{
+  .report-interventions{break-inside:auto}
+  .interventions-table{font-size:8pt}
+  .interventions-table th,.interventions-table td{padding:5px 4px}
+  .interventions-table thead{display:table-header-group}
+  .interventions-table tr{break-inside:avoid}
+}

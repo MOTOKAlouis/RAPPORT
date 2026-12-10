@@ -241,11 +241,15 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertIn("Câble test", report.text)
         self.assertIn("Stock initial", report.text)
         self.assertIn("Nouveau stock", report.text)
+        self.assertIn("Client / site", report.text)
+        self.assertIn("Commentaire terrain", report.text)
+        self.assertIn("Matériel utilisé", report.text)
+        self.assertIn("class=\"interventions-table\"", report.text)
+        self.assertIn("Intervention de test", report.text)
         self.assertIn(
             "Câble test</td>\n        <td>m</td>\n        <td>5</td>\n        <td>0</td>\n        <td>1</td>\n        <td>4</td>",
             report.text,
         )
-        self.assertIn("Matériel utilisé", report.text)
 
     def test_deployment_health_endpoint(self) -> None:
         response = self.client.get("/health")

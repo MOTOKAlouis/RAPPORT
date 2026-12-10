@@ -46,21 +46,51 @@
     <tbody>{% for row in technician_totals %}<tr><td>{{ row[0] }}</td><td>{{ row[1] }}</td></tr>{% else %}<tr><td colspan="2">Aucune intervention sur cette période.</td></tr>{% endfor %}</tbody>
   </table></div>
 </section>
-<section class="report-section">
+<section class="report-section report-interventions">
   <h2>Détail des interventions</h2>
-  {% for item in interventions %}
-    <article class="intervention-detail">
-      <div class="detail-title"><strong>{{ item.date.strftime("%d/%m/%Y") }} · {{ item.technician.name }}</strong><span>{{ item.site }}</span></div>
-      <p><strong>Commentaire :</strong> {{ item.comment }}</p>
-      <h3>Matériel utilisé</h3>
-      {% if item.consumptions %}
-      <div class="table-wrap"><table class="intervention-materials">
-        <thead><tr><th>Matériel</th><th>Quantité utilisée</th><th>Unité</th></tr></thead>
-        <tbody>{% for consumption in item.consumptions %}<tr><td>{{ consumption.material.label }}</td><td>{{ consumption.quantity }}</td><td>{{ consumption.material.unit }}</td></tr>{% endfor %}</tbody>
-      </table></div>
-      {% else %}<p class="muted">Aucun matériel consommé pour cette intervention.</p>{% endif %}
-    </article>
-  {% else %}<p class="muted">Aucune intervention sur cette période.</p>{% endfor %}
+  <div class="table-wrap">
+    <table class="interventions-table">
+      <colgroup>
+        <col class="col-date">
+        <col class="col-technician">
+        <col class="col-site">
+        <col class="col-comment">
+        <col class="col-materials">
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Technicien</th>
+          <th>Client / site</th>
+          <th>Commentaire terrain</th>
+          <th>Matériel utilisé</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in interventions %}
+        <tr>
+          <td>{{ item.date.strftime("%d/%m/%Y") }}</td>
+          <td>{{ item.technician.name }}</td>
+          <td>{{ item.site }}</td>
+          <td class="intervention-comment">{{ item.comment }}</td>
+          <td>
+            {% if item.consumptions %}
+              <ul class="intervention-material-list">
+                {% for consumption in item.consumptions %}
+                <li>{{ consumption.material.label }} : {{ consumption.quantity }} {{ consumption.material.unit }}</li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <span class="muted">Aucun matériel</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5">Aucune intervention sur cette période.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 <section class="report-section">
   <h2>Commentaires & observations</h2>
