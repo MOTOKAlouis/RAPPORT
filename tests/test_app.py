@@ -23,6 +23,8 @@ class InterventionFlowTests(unittest.TestCase):
         self.client.cookies.clear()
         with app.SessionLocal.begin() as db:
             db.query(app.TechnicianCredential).delete()
+            db.query(app.StockMovement).delete()
+            db.query(app.StockLedgerStart).delete()
             db.query(app.Consumption).delete()
             db.query(app.Intervention).delete()
             db.query(app.MonthlyReport).delete()
@@ -30,7 +32,8 @@ class InterventionFlowTests(unittest.TestCase):
             db.query(app.Technician).delete()
             db.query(app.Administrator).delete()
             technician = app.Technician(name="Technicien test")
-            db.add(app.Material(label="Câble test", unit="m", stock=5))
+            material = app.Material(label="Câble test", unit="m", stock=5)
+            db.add(material)
             db.add(
                 app.Administrator(
                     username="responsable",
@@ -39,6 +42,17 @@ class InterventionFlowTests(unittest.TestCase):
             )
             db.add(technician)
             db.flush()
+            db.add(
+                app.StockLedgerStart(id=1, started_on=app.date(2026, 11, 30))
+            )
+            db.add(
+                app.StockMovement(
+                    material_id=material.id,
+                    movement_type="baseline",
+                    quantity_delta=5,
+                    effective_date=app.date(2026, 11, 30),
+                )
+            )
             db.add(
                 app.TechnicianCredential(
                     technician_id=technician.id,
@@ -122,6 +136,12 @@ class InterventionFlowTests(unittest.TestCase):
             self.assertEqual(db.query(app.Intervention).count(), 1)
             self.assertEqual(db.query(app.Consumption).one().quantity, 3)
             self.assertEqual(db.query(app.Intervention).one().technician_id, 1)
+            movement = (
+                db.query(app.StockMovement)
+                .filter_by(movement_type="consumption")
+                .one()
+            )
+            self.assertEqual(movement.quantity_delta, -3)
 
         rejected = self.submit_intervention(3)
         self.assertEqual(rejected.status_code, 400)
@@ -141,6 +161,13 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertEqual(corrected.status_code, 303)
         with app.SessionLocal() as db:
             self.assertEqual(db.get(app.Material, 1).stock, 17)
+            self.assertEqual(
+                db.query(app.StockMovement)
+                .filter_by(movement_type="adjustment")
+                .one()
+                .quantity_delta,
+                12,
+            )
 
         page = self.client.get("/admin/gestion")
         exhausted = self.client.post(
@@ -151,6 +178,21 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertEqual(exhausted.status_code, 303)
         with app.SessionLocal() as db:
             self.assertEqual(db.get(app.Material, 1).stock, 0)
+            self.assertEqual(
+                db.query(app.StockMovement)
+                .filter_by(movement_type="adjustment")
+                .order_by(app.StockMovement.id.desc())
+                .first()
+                .quantity_delta,
+                -17,
+            )
+
+    def test_report_marks_pre_tracking_stock_balances_as_unavailable(self) -> None:
+        self.login_admin()
+        report = self.client.get("/admin/rapport?mois=11&annee=2026")
+        self.assertEqual(report.status_code, 200)
+        self.assertIn("ne peuvent pas être reconstitués", report.text)
+        self.assertIn("30/11/2026", report.text)
 
     def test_technician_is_warned_when_material_stock_is_empty(self) -> None:
         with app.SessionLocal.begin() as db:
@@ -197,6 +239,13 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertEqual(report.status_code, 200)
         self.assertIn("Site de test", report.text)
         self.assertIn("Câble test", report.text)
+        self.assertIn("Stock initial", report.text)
+        self.assertIn("Nouveau stock", report.text)
+        self.assertIn(
+            "Câble test</td>\n        <td>m</td>\n        <td>5</td>\n        <td>0</td>\n        <td>1</td>\n        <td>4</td>",
+            report.text,
+        )
+        self.assertIn("Matériel utilisé", report.text)
 
     def test_deployment_health_endpoint(self) -> None:
         response = self.client.get("/health")

@@ -116,6 +116,27 @@ class Consumption(Base):
     material: Mapped[Material] = relationship()
 
 
+class StockMovement(Base):
+    __tablename__ = "stock_movements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("materials.id"))
+    movement_type: Mapped[str] = mapped_column(String(30))
+    quantity_delta: Mapped[int] = mapped_column(Integer)
+    effective_date: Mapped[date] = mapped_column(Date)
+    intervention_id: Mapped[int | None] = mapped_column(
+        ForeignKey("interventions.id"), nullable=True
+    )
+    material: Mapped[Material] = relationship()
+
+
+class StockLedgerStart(Base):
+    __tablename__ = "stock_ledger_start"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    started_on: Mapped[date] = mapped_column(Date)
+
+
 class MonthlyReport(Base):
     __tablename__ = "monthly_reports"
 
@@ -151,6 +172,20 @@ def ensure_schema() -> None:
                 )
     else:
         raise RuntimeError(f"Database dialect not supported: {engine.dialect.name}")
+    with SessionLocal.begin() as db:
+        tracking = db.get(StockLedgerStart, 1)
+        if tracking is None:
+            tracking = StockLedgerStart(id=1, started_on=date.today())
+            db.add(tracking)
+            for material in db.scalars(select(Material)).all():
+                db.add(
+                    StockMovement(
+                        material_id=material.id,
+                        movement_type="baseline",
+                        quantity_delta=material.stock,
+                        effective_date=tracking.started_on,
+                    )
+                )
 
 
 ensure_schema()
@@ -355,6 +390,15 @@ def save_intervention(
                     quantity=quantity,
                 )
             )
+            db.add(
+                StockMovement(
+                    material_id=material_id,
+                    movement_type="consumption",
+                    quantity_delta=-quantity,
+                    effective_date=date.today(),
+                    intervention_id=intervention.id,
+                )
+            )
         intervention_id = intervention.id
     return RedirectResponse(f"/interventions/confirmation/{intervention_id}", status_code=303)
 
@@ -537,23 +581,66 @@ def monthly_report(
             MonthlyReport.year == annee, MonthlyReport.month == mois
         )
     )
-    totals = db.execute(
-        select(
-            Material.id,
-            Material.label,
-            Material.unit,
-            Material.stock,
-            func.coalesce(func.sum(Consumption.quantity), 0),
-        )
-        .outerjoin(Consumption, Consumption.material_id == Material.id)
-        .outerjoin(Intervention, Intervention.id == Consumption.intervention_id)
-        .where(
-            (Intervention.id.is_(None))
-            | ((Intervention.date >= start) & (Intervention.date < end))
-        )
-        .group_by(Material.id)
-        .order_by(Material.label)
+    materials = db.scalars(select(Material).order_by(Material.label)).all()
+    movements = db.scalars(
+        select(StockMovement).where(StockMovement.effective_date < end)
     ).all()
+    tracking = db.get(StockLedgerStart, 1)
+    tracking_start = tracking.started_on if tracking else None
+    stock_history_complete = tracking_start is not None and start > tracking_start
+    consumption_totals = dict(
+        db.execute(
+            select(Consumption.material_id, func.coalesce(func.sum(Consumption.quantity), 0))
+            .join(Intervention, Intervention.id == Consumption.intervention_id)
+            .where(Intervention.date >= start, Intervention.date < end)
+            .group_by(Consumption.material_id)
+        ).all()
+    )
+    totals = []
+    for material in materials:
+        material_movements = [
+            movement
+            for movement in movements
+            if movement.material_id == material.id
+        ]
+        opening_stock = sum(
+            movement.quantity_delta
+            for movement in material_movements
+            if movement.effective_date < start
+        )
+        period_movements = [
+            movement
+            for movement in material_movements
+            if start <= movement.effective_date < end
+        ]
+        adjustments = sum(
+            movement.quantity_delta
+            for movement in period_movements
+            if movement.movement_type != "consumption"
+        )
+        used = (
+            sum(
+                -movement.quantity_delta
+                for movement in period_movements
+                if movement.movement_type == "consumption"
+            )
+            if stock_history_complete
+            else consumption_totals.get(material.id, 0)
+        )
+        totals.append(
+            {
+                "label": material.label,
+                "unit": material.unit,
+                "opening_stock": opening_stock if stock_history_complete else None,
+                "adjustments": adjustments if stock_history_complete else None,
+                "used": used,
+                "closing_stock": (
+                    opening_stock + adjustments - used
+                    if stock_history_complete
+                    else None
+                ),
+            }
+        )
     technician_totals = db.execute(
         select(Technician.name, func.count(Intervention.id))
         .join(Intervention, Intervention.technician_id == Technician.id)
@@ -568,6 +655,8 @@ def monthly_report(
         month=mois,
         interventions=interventions,
         totals=totals,
+        stock_history_complete=stock_history_complete,
+        tracking_start=tracking_start,
         technician_totals=technician_totals,
         manager_comment=report.manager_comment if report else "",
         issued_at=datetime.now().strftime("%d/%m/%Y %H:%M"),
@@ -729,7 +818,17 @@ def add_material(
         raise HTTPException(status_code=400, detail="Libellé, unité et stock valide requis.")
     if db.scalar(select(Material).where(Material.label == label)):
         raise HTTPException(status_code=400, detail="Ce matériel existe déjà.")
-    db.add(Material(label=label, unit=unit, stock=stock))
+    material = Material(label=label, unit=unit, stock=stock)
+    db.add(material)
+    db.flush()
+    db.add(
+        StockMovement(
+            material_id=material.id,
+            movement_type="adjustment",
+            quantity_delta=stock,
+            effective_date=date.today(),
+        )
+    )
     db.commit()
     return RedirectResponse("/admin/gestion?message=Matériel%20ajouté", status_code=303)
 
@@ -746,14 +845,22 @@ def set_stock(
     check_csrf(request, token)
     if stock < 0:
         raise HTTPException(status_code=400, detail="Le stock ne peut pas être négatif.")
-    result = db.execute(
-        update(Material)
-        .where(Material.id == material_id)
-        .values(stock=stock)
+    material = db.scalar(
+        select(Material).where(Material.id == material_id).with_for_update()
     )
-    if result.rowcount != 1:
-        db.rollback()
+    if material is None:
         raise HTTPException(status_code=404, detail="Matériel introuvable.")
+    adjustment = stock - material.stock
+    material.stock = stock
+    if adjustment:
+        db.add(
+            StockMovement(
+                material_id=material.id,
+                movement_type="adjustment",
+                quantity_delta=adjustment,
+                effective_date=date.today(),
+            )
+        )
     db.commit()
     return RedirectResponse(
         "/admin/gestion?message=Stock%20corrig%C3%A9", status_code=303

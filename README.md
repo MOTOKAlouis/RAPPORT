@@ -22,7 +22,7 @@ La commande de création du compte vous demandera un nom d’utilisateur et un m
 2. Dans **Gestion**, ajoutez les techniciens, le catalogue matériel et le stock initial.
 3. Pour chaque technicien, créez un identifiant et un mot de passe provisoire d’au moins 12 caractères. Communiquez-les individuellement par un canal privé; le mot de passe est stocké sous forme hachée. Le technicien devra le changer dès sa première connexion; le responsable peut réinitialiser l’accès.
 4. Partagez le lien `/techniciens/connexion` aux techniciens. Après connexion, le formulaire associe automatiquement l’intervention au compte utilisé.
-5. Consultez `/admin/rapport` pour saisir le commentaire mensuel et imprimer ou enregistrer le rapport en PDF.
+5. Consultez `/admin/rapport` pour saisir le commentaire mensuel et imprimer ou enregistrer le rapport en PDF. Le rapport détaille le stock initial, les ajustements, les sorties et le stock final; l’historique de stock commence au déploiement de cette fonctionnalité. Les périodes antérieures ne peuvent pas être reconstituées précisément.
 
 Le compte administrateur se crée en ligne de commande. Les techniciens doivent se connecter pour saisir une intervention; les pages de gestion et de rapports restent réservées à l’administration.
 
