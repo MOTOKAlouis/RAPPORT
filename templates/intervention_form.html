@@ -24,7 +24,14 @@
       {% for material in materials %}
         <label class="material-row">
           <input type="hidden" name="material_ids" value="{{ material.id }}">
-          <span>{{ material.label }}</span>
+          <span>
+            <strong>{{ material.label }}</strong>
+            {% if material.stock == 0 %}
+            <small class="stock-empty">ÉPUISÉ — contactez le responsable</small>
+            {% else %}
+            <small>Stock disponible : {{ material.stock }} {{ material.unit }}</small>
+            {% endif %}
+          </span>
           <span class="quantity">
             <input type="number" name="quantities" value="0" min="0" inputmode="numeric" aria-label="Quantité {{ material.label }}">
             <small>{{ material.unit }}</small>

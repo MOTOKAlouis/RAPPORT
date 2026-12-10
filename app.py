@@ -335,9 +335,18 @@ def save_intervention(
                 .values(stock=Material.stock - quantity)
             )
             if result.rowcount != 1:
+                material = db.get(Material, material_id)
+                if material is None:
+                    detail = "Matériel inconnu. Aucune intervention n’a été enregistrée."
+                else:
+                    detail = (
+                        f"Stock insuffisant pour {material.label} : "
+                        f"{material.stock} {material.unit} disponible(s). "
+                        "Aucune intervention n’a été enregistrée."
+                    )
                 raise HTTPException(
                     status_code=400,
-                    detail="Matériel inconnu ou stock insuffisant. Aucune intervention n’a été enregistrée.",
+                    detail=detail,
                 )
             db.add(
                 Consumption(
@@ -726,25 +735,29 @@ def add_material(
 
 
 @app.post("/admin/materiels/{material_id}/stock")
-def adjust_stock(
+def set_stock(
     request: Request,
     material_id: int,
     token: str = Form(...),
-    adjustment: int = Form(...),
+    stock: int = Form(...),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     require_admin(request, db)
     check_csrf(request, token)
+    if stock < 0:
+        raise HTTPException(status_code=400, detail="Le stock ne peut pas être négatif.")
     result = db.execute(
         update(Material)
-        .where(Material.id == material_id, Material.stock + adjustment >= 0)
-        .values(stock=Material.stock + adjustment)
+        .where(Material.id == material_id)
+        .values(stock=stock)
     )
     if result.rowcount != 1:
         db.rollback()
-        raise HTTPException(status_code=400, detail="Matériel introuvable ou stock négatif.")
+        raise HTTPException(status_code=404, detail="Matériel introuvable.")
     db.commit()
-    return RedirectResponse("/admin/gestion", status_code=303)
+    return RedirectResponse(
+        "/admin/gestion?message=Stock%20corrig%C3%A9", status_code=303
+    )
 
 
 def create_admin(username: str, password: str) -> None:

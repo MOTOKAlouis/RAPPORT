@@ -129,6 +129,55 @@ class InterventionFlowTests(unittest.TestCase):
             self.assertEqual(db.get(app.Material, 1).stock, 2)
             self.assertEqual(db.query(app.Intervention).count(), 1)
 
+    def test_admin_can_correct_the_exact_material_stock(self) -> None:
+        self.login_admin()
+        page = self.client.get("/admin/gestion")
+        self.assertIn('name="stock"', page.text)
+        corrected = self.client.post(
+            "/admin/materiels/1/stock",
+            data={"token": self.csrf(page), "stock": "17"},
+            follow_redirects=False,
+        )
+        self.assertEqual(corrected.status_code, 303)
+        with app.SessionLocal() as db:
+            self.assertEqual(db.get(app.Material, 1).stock, 17)
+
+        page = self.client.get("/admin/gestion")
+        exhausted = self.client.post(
+            "/admin/materiels/1/stock",
+            data={"token": self.csrf(page), "stock": "0"},
+            follow_redirects=False,
+        )
+        self.assertEqual(exhausted.status_code, 303)
+        with app.SessionLocal() as db:
+            self.assertEqual(db.get(app.Material, 1).stock, 0)
+
+    def test_technician_is_warned_when_material_stock_is_empty(self) -> None:
+        with app.SessionLocal.begin() as db:
+            db.get(app.Material, 1).stock = 0
+        self.login_technician()
+        page = self.client.get("/interventions/nouvelle")
+        self.assertIn("ÉPUISÉ — contactez le responsable", page.text)
+
+        response = self.client.post(
+            "/interventions",
+            data={
+                "token": self.csrf(page),
+                "intervention_date": "2026-12-01",
+                "site": "Site de test",
+                "comment": "Intervention de test",
+                "material_ids": ["1"],
+                "quantities": ["1"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Câble test", response.json()["detail"])
+        self.assertIn("0 m disponible", response.json()["detail"])
+        with app.SessionLocal() as db:
+            self.assertEqual(db.get(app.Material, 1).stock, 0)
+            self.assertEqual(db.query(app.Intervention).count(), 0)
+
     def test_monthly_report_requires_login_and_includes_saved_activity(self) -> None:
         self.submit_intervention(1)
         unauthenticated = TestClient(app.app, follow_redirects=False)

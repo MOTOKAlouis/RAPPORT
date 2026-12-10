@@ -54,13 +54,14 @@
       <button class="button primary" type="submit">Ajouter au catalogue</button>
     </form>
     <div class="card list-card">
+      <p class="muted">Saisissez la quantité réellement disponible pour corriger une erreur. Les interventions passées ne seront pas modifiées.</p>
       {% for material in materials %}
       <div class="list-row stock-row">
         <span><strong>{{ material.label }}</strong><small>Stock : {{ material.stock }} {{ material.unit }}</small></span>
         <form class="inline-stock" method="post" action="/admin/materiels/{{ material.id }}/stock">
           <input type="hidden" name="token" value="{{ csrf_token }}">
-          <input aria-label="Ajustement stock {{ material.label }}" name="adjustment" type="number" placeholder="+/-" required>
-          <button class="button secondary small" type="submit">Ajuster</button>
+          <input aria-label="Nouveau stock {{ material.label }}" name="stock" type="number" min="0" value="{{ material.stock }}" required>
+          <button class="button secondary small" type="submit">Enregistrer</button>
         </form>
       </div>
       {% else %}<p class="muted">Aucun matériel au catalogue.</p>{% endfor %}
