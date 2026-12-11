@@ -29,7 +29,7 @@
             {% if material.stock == 0 %}
             <small class="stock-empty">ÉPUISÉ — contactez le responsable</small>
             {% else %}
-            <small>Stock disponible : {{ material.stock }} {{ material.unit }}</small>
+            <small>Stock restant : {{ material.stock }} {{ material.unit }}</small>
             {% endif %}
           </span>
           <span class="quantity">

@@ -220,6 +220,29 @@ class InterventionFlowTests(unittest.TestCase):
             self.assertEqual(db.get(app.Material, 1).stock, 0)
             self.assertEqual(db.query(app.Intervention).count(), 0)
 
+    def test_technician_sees_remaining_stock_without_a_stock_edit_field(self) -> None:
+        self.login_technician()
+        page = self.client.get("/interventions/nouvelle")
+        self.assertIn("Stock restant : 5 m", page.text)
+        self.assertNotRegex(page.text, r'<input[^>]+name="stock"')
+
+        response = self.client.post(
+            "/interventions",
+            data={
+                "token": self.csrf(page),
+                "intervention_date": "2026-12-01",
+                "site": "Site de test",
+                "comment": "Intervention de test",
+                "material_ids": ["1"],
+                "quantities": ["2"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(response.status_code, 303)
+        updated_page = self.client.get("/interventions/nouvelle")
+        self.assertIn("Stock restant : 3 m", updated_page.text)
+        self.assertNotRegex(updated_page.text, r'<input[^>]+name="stock"')
+
     def test_monthly_report_requires_login_and_includes_saved_activity(self) -> None:
         self.submit_intervention(1)
         unauthenticated = TestClient(app.app, follow_redirects=False)
