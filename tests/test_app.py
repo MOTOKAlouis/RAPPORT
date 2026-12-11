@@ -362,7 +362,31 @@ class InterventionFlowTests(unittest.TestCase):
             },
             follow_redirects=False,
         )
-        self.assertIn("/techniciens/connexion?erreur=", response.headers["location"])
+        self.assertEqual(
+            response.headers["location"],
+            "/techniciens/connexion?erreur=Identifiant%20ou%20mot%20de%20passe%20incorrect",
+        )
+
+    def test_technician_login_uses_same_generic_error_for_unknown_username_and_bad_password(
+        self,
+    ) -> None:
+        page = self.client.get("/techniciens/connexion")
+        token = self.csrf(page)
+        errors = []
+        for username, password in (
+            ("inconnu", "mot-de-passe-invalide"),
+            ("tech.test", "mot-de-passe-invalide"),
+        ):
+            response = self.client.post(
+                "/techniciens/connexion",
+                data={"token": token, "username": username, "password": password},
+                follow_redirects=False,
+            )
+            self.assertEqual(response.status_code, 303)
+            error_page = self.client.get(response.headers["location"])
+            errors.append(error_page.text)
+        self.assertEqual(errors[0], errors[1])
+        self.assertIn("Identifiant ou mot de passe incorrect", errors[0])
 
     def test_admin_can_create_or_reset_a_technician_account(self) -> None:
         self.login_admin()

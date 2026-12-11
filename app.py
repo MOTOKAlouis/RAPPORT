@@ -474,7 +474,7 @@ def technician_login(
         or not verify_password(password, credential.password_hash)
     ):
         return RedirectResponse(
-            "/techniciens/connexion?erreur=Identifiants%20incorrects",
+            "/techniciens/connexion?erreur=Identifiant%20ou%20mot%20de%20passe%20incorrect",
             status_code=303,
         )
     request.session.clear()
