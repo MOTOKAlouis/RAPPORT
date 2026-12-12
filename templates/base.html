@@ -7,34 +7,78 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header class="topbar no-print">
-    <a class="brand" href="/">Interventions</a>
-    <nav>
-      <a class="primary-action" href="/interventions/nouvelle">Panne résolue</a>
+  <div class="app-shell">
+    <aside class="sidebar no-print" id="sidebar" aria-label="Navigation principale">
+      <a class="brand sidebar-brand" href="/">Interventions</a>
+      <div class="sidebar-links">
+        <a class="primary-action" href="/interventions/nouvelle">Panne résolue</a>
+        {% if request.session.get("admin_id") %}
+        <p class="sidebar-label">Administration</p>
+        <a href="/admin">Tableau de bord</a>
+        <a href="/admin/rapport">Rapports</a>
+        <a href="/admin/gestion">Gestion</a>
+        {% elif request.session.get("technician_id") %}
+        <p class="sidebar-label">Espace technicien</p>
+        <a href="/techniciens/rapport">Rapport mensuel</a>
+        <a href="/techniciens/interventions">Mes interventions</a>
+        <a href="/techniciens/mot-de-passe">Mon mot de passe</a>
+        {% else %}
+        <p class="sidebar-label">Connexion</p>
+        <a href="/techniciens/connexion">Connexion technicien</a>
+        <a href="/admin/login">Connexion admin</a>
+        {% endif %}
+      </div>
       {% if request.session.get("admin_id") %}
-      <a href="/admin">Administration</a>
-      <a href="/admin/rapport">Rapports</a>
-      <a href="/admin/gestion">Gestion</a>
-      <form class="inline" method="post" action="/admin/deconnexion">
+      <form class="sidebar-logout" method="post" action="/admin/deconnexion">
         <input type="hidden" name="token" value="{{ csrf_token }}">
-        <button class="nav-button" type="submit">Déconnexion</button>
+        <button type="submit">Déconnexion</button>
       </form>
       {% elif request.session.get("technician_id") %}
-      <a href="/techniciens/rapport">Rapport mensuel</a>
-      <a href="/techniciens/interventions">Mes interventions</a>
-      <form class="inline" method="post" action="/techniciens/deconnexion">
+      <form class="sidebar-logout" method="post" action="/techniciens/deconnexion">
         <input type="hidden" name="token" value="{{ csrf_token }}">
-        <a href="/techniciens/mot-de-passe">Mon mot de passe</a>
-        <button class="nav-button" type="submit">Déconnexion</button>
+        <button type="submit">Déconnexion</button>
       </form>
-      {% else %}
-      <a href="/techniciens/connexion">Connexion technicien</a>
-      <a href="/admin/login">Connexion admin</a>
       {% endif %}
-    </nav>
-  </header>
-  <main class="container {{ 'print-disabled' if print_disabled else '' }}">
-    {% block content %}{% endblock %}
-  </main>
+    </aside>
+    <button class="sidebar-backdrop no-print" type="button" aria-label="Fermer le menu"></button>
+    <div class="workspace">
+      <header class="mobile-topbar no-print">
+        <button class="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="false">
+          <span class="menu-icon" aria-hidden="true"></span>
+          <span>Menu</span>
+        </button>
+        <a class="brand" href="/">Interventions</a>
+      </header>
+      <main class="container {{ 'print-disabled' if print_disabled else '' }}">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  <script>
+    const appShell = document.querySelector(".app-shell");
+    const sidebarToggle = document.querySelector(".sidebar-toggle");
+    const sidebarBackdrop = document.querySelector(".sidebar-backdrop");
+
+    function setSidebarOpen(isOpen) {
+      appShell.classList.toggle("sidebar-open", isOpen);
+      sidebarToggle.setAttribute("aria-expanded", String(isOpen));
+      if (isOpen) {
+        sidebar.querySelector("a").focus();
+      } else {
+        sidebarToggle.focus();
+      }
+    }
+
+    sidebarToggle.addEventListener("click", () => {
+      setSidebarOpen(!appShell.classList.contains("sidebar-open"));
+    });
+    sidebarBackdrop.addEventListener("click", () => setSidebarOpen(false));
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") setSidebarOpen(false);
+    });
+    document.querySelectorAll(".sidebar a").forEach((link) => {
+      link.addEventListener("click", () => setSidebarOpen(false));
+    });
+  </script>
 </body>
 </html>

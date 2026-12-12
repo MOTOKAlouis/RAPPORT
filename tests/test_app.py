@@ -262,6 +262,8 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertEqual(report.status_code, 200)
         self.assertIn("Site de test", report.text)
         self.assertIn("Technicien assistance", report.text)
+        self.assertIn("Mes interventions", report.text)
+        self.assertIn("Mon mot de passe", report.text)
         self.assertIn(
             "Technicien assistance</td><td>1</td>",
             report.text,
@@ -436,6 +438,9 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertEqual(response.headers["location"], "/techniciens/connexion")
         response = self.client.get("/techniciens/connexion")
         self.assertEqual(response.status_code, 200)
+        self.assertIn('id="sidebar"', response.text)
+        self.assertIn('class="sidebar-toggle"', response.text)
+        self.assertIn("Connexion technicien", response.text)
         self.assertIn(
             '<a class="primary-action" href="/interventions/nouvelle">Panne résolue</a>',
             response.text,
