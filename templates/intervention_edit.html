@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Modifier une intervention{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <h1>Modifier une intervention</h1>
+  <p>Modification possible jusqu’au {{ deadline.strftime("%d/%m/%Y à %H:%M") }}.</p>
+</section>
+{% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+<form class="card form-stack" action="/techniciens/interventions/{{ intervention.id }}/modifier" method="post">
+  <input type="hidden" name="token" value="{{ csrf_token }}">
+  <label>Date de l’intervention *
+    <input type="date" name="intervention_date" value="{{ intervention.date.isoformat() }}" required>
+  </label>
+  <label>Client / site *
+    <input type="text" name="site" maxlength="200" value="{{ intervention.site }}" required>
+  </label>
+  <label>Commentaire terrain *
+    <textarea name="comment" rows="4" required>{{ intervention.comment }}</textarea>
+  </label>
+  <label>Technicien ayant apporté son aide (facultatif)
+    <select name="assisting_technician_id">
+      <option value="">Aucun</option>
+      {% for assistant in assisting_technicians %}
+      <option value="{{ assistant.id }}" {% if intervention.assisting_technician_id == assistant.id %}selected{% endif %}>{{ assistant.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <fieldset>
+    <legend>Matériel utilisé <span class="muted">(quantité à zéro si non utilisé)</span></legend>
+    <div class="material-list">
+      {% for material in materials %}
+      <label class="material-row">
+        <input type="hidden" name="material_ids" value="{{ material.id }}">
+        <span>
+          <strong>{{ material.label }}</strong>
+          <small>Stock restant : {{ material.stock }} {{ material.unit }}</small>
+        </span>
+        <span class="quantity">
+          <input type="number" name="quantities" value="{{ quantities.get(material.id, 0) }}" min="0" inputmode="numeric" aria-label="Quantité {{ material.label }}">
+          <small>{{ material.unit }}</small>
+        </span>
+      </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <div class="form-actions">
+    <button class="button primary" type="submit">Enregistrer les modifications</button>
+    <a class="button secondary" href="/techniciens/interventions">Annuler</a>
+  </div>
+</form>
+{% endblock %}

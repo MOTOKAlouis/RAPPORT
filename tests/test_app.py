@@ -32,6 +32,7 @@ class InterventionFlowTests(unittest.TestCase):
             db.query(app.Technician).delete()
             db.query(app.Administrator).delete()
             technician = app.Technician(name="Technicien test")
+            assisting_technician = app.Technician(name="Technicien assistance")
             material = app.Material(label="Câble test", unit="m", stock=5)
             db.add(material)
             db.add(
@@ -41,6 +42,7 @@ class InterventionFlowTests(unittest.TestCase):
                 )
             )
             db.add(technician)
+            db.add(assisting_technician)
             db.flush()
             db.add(
                 app.StockLedgerStart(id=1, started_on=app.date(2026, 11, 30))
@@ -110,7 +112,7 @@ class InterventionFlowTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 303)
 
-    def submit_intervention(self, quantity: int):
+    def submit_intervention(self, quantity: int, assisting_technician_id=None):
         self.login_technician()
         page = self.client.get("/interventions/nouvelle")
         return self.client.post(
@@ -121,6 +123,11 @@ class InterventionFlowTests(unittest.TestCase):
                 "intervention_date": "2026-12-01",
                 "site": "Site de test",
                 "comment": "Intervention de test",
+                "assisting_technician_id": (
+                    str(assisting_technician_id)
+                    if assisting_technician_id is not None
+                    else ""
+                ),
                 "material_ids": ["1"],
                 "quantities": [str(quantity)],
             },
@@ -128,7 +135,7 @@ class InterventionFlowTests(unittest.TestCase):
         )
 
     def test_saves_usage_and_rejects_insufficient_stock_atomically(self) -> None:
-        response = self.submit_intervention(3)
+        response = self.submit_intervention(3, assisting_technician_id=2)
         self.assertEqual(response.status_code, 303)
         self.assertIn("/interventions/confirmation/", response.headers["location"])
         with app.SessionLocal() as db:
@@ -136,12 +143,18 @@ class InterventionFlowTests(unittest.TestCase):
             self.assertEqual(db.query(app.Intervention).count(), 1)
             self.assertEqual(db.query(app.Consumption).one().quantity, 3)
             self.assertEqual(db.query(app.Intervention).one().technician_id, 1)
+            self.assertEqual(
+                db.query(app.Intervention).one().assisting_technician_id, 2
+            )
             movement = (
                 db.query(app.StockMovement)
                 .filter_by(movement_type="consumption")
                 .one()
             )
             self.assertEqual(movement.quantity_delta, -3)
+        confirmation = self.client.get(response.headers["location"])
+        self.assertIn("Technicien assistance", confirmation.text)
+        self.assertIn("Modifier cette intervention (48 h)", confirmation.text)
 
         rejected = self.submit_intervention(3)
         self.assertEqual(rejected.status_code, 400)
@@ -242,6 +255,144 @@ class InterventionFlowTests(unittest.TestCase):
         updated_page = self.client.get("/interventions/nouvelle")
         self.assertIn("Stock restant : 3 m", updated_page.text)
         self.assertNotRegex(updated_page.text, r'<input[^>]+name="stock"')
+
+    def test_technician_can_view_team_monthly_report_without_print_controls(self) -> None:
+        self.submit_intervention(1, assisting_technician_id=2)
+        report = self.client.get("/techniciens/rapport?mois=12&annee=2026")
+        self.assertEqual(report.status_code, 200)
+        self.assertIn("Site de test", report.text)
+        self.assertIn("Technicien assistance", report.text)
+        self.assertIn(
+            "Technicien assistance</td><td>1</td>",
+            report.text,
+        )
+        self.assertIn('action="/techniciens/rapport"', report.text)
+        self.assertIn('class="container print-disabled"', report.text)
+        self.assertNotIn("Imprimer / PDF", report.text)
+        self.assertNotIn("/admin/rapport/commentaire", report.text)
+
+        unauthenticated = TestClient(app.app, follow_redirects=False)
+        response = unauthenticated.get("/techniciens/rapport")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/techniciens/connexion")
+        unauthenticated.close()
+
+    def test_technician_can_edit_own_intervention_within_48_hours_and_reconcile_stock(
+        self,
+    ) -> None:
+        created = self.submit_intervention(1)
+        intervention_id = int(created.headers["location"].rsplit("/", 1)[1])
+        listing = self.client.get("/techniciens/interventions")
+        self.assertIn("Modifier", listing.text)
+        page = self.client.get(
+            f"/techniciens/interventions/{intervention_id}/modifier"
+        )
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('name="assisting_technician_id"', page.text)
+        updated = self.client.post(
+            f"/techniciens/interventions/{intervention_id}/modifier",
+            data={
+                "token": self.csrf(page),
+                "intervention_date": "2026-12-02",
+                "site": "Site modifié",
+                "comment": "Commentaire modifié",
+                "assisting_technician_id": "2",
+                "material_ids": ["1"],
+                "quantities": ["2"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(updated.status_code, 303)
+        with app.SessionLocal() as db:
+            intervention = db.get(app.Intervention, intervention_id)
+            self.assertEqual(intervention.site, "Site modifié")
+            self.assertEqual(intervention.comment, "Commentaire modifié")
+            self.assertEqual(intervention.assisting_technician_id, 2)
+            self.assertEqual(intervention.consumptions[0].quantity, 2)
+            self.assertEqual(db.get(app.Material, 1).stock, 3)
+            correction = (
+                db.query(app.StockMovement)
+                .filter_by(intervention_id=intervention_id, movement_type="adjustment")
+                .one()
+            )
+            self.assertEqual(correction.quantity_delta, -1)
+
+        page = self.client.get(
+            f"/techniciens/interventions/{intervention_id}/modifier"
+        )
+        rejected = self.client.post(
+            f"/techniciens/interventions/{intervention_id}/modifier",
+            data={
+                "token": self.csrf(page),
+                "intervention_date": "2026-12-02",
+                "site": "Site rejeté",
+                "comment": "Stock insuffisant",
+                "assisting_technician_id": "2",
+                "material_ids": ["1"],
+                "quantities": ["6"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn("5 m disponible", rejected.json()["detail"])
+        with app.SessionLocal() as db:
+            intervention = db.get(app.Intervention, intervention_id)
+            self.assertEqual(intervention.site, "Site modifié")
+            self.assertEqual(intervention.consumptions[0].quantity, 2)
+            self.assertEqual(db.get(app.Material, 1).stock, 3)
+
+    def test_technician_cannot_select_themselves_as_assistant(self) -> None:
+        response = self.submit_intervention(1, assisting_technician_id=1)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("autre personne", response.json()["detail"])
+        with app.SessionLocal() as db:
+            self.assertEqual(db.query(app.Intervention).count(), 0)
+
+    def test_technician_cannot_edit_other_technician_intervention_or_expired_one(
+        self,
+    ) -> None:
+        created = self.submit_intervention(1)
+        intervention_id = int(created.headers["location"].rsplit("/", 1)[1])
+        with app.SessionLocal.begin() as db:
+            db.add(
+                app.TechnicianCredential(
+                    technician_id=2,
+                    username="assistant.test",
+                    password_hash=app.hash_password("mot-de-passe-assistant-test"),
+                    must_change_password=False,
+                )
+            )
+        other_client = TestClient(app.app, follow_redirects=False)
+        login_page = other_client.get("/techniciens/connexion")
+        login = other_client.post(
+            "/techniciens/connexion",
+            data={
+                "token": self.csrf(login_page),
+                "username": "assistant.test",
+                "password": "mot-de-passe-assistant-test",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(login.status_code, 303)
+        forbidden = other_client.get(
+            f"/techniciens/interventions/{intervention_id}/modifier"
+        )
+        self.assertEqual(forbidden.status_code, 404)
+        other_client.close()
+
+        with app.SessionLocal.begin() as db:
+            intervention = db.get(app.Intervention, intervention_id)
+            intervention.created_at = app.datetime.now() - app.timedelta(hours=49)
+        expired = self.client.get(
+            f"/techniciens/interventions/{intervention_id}/modifier"
+        )
+        self.assertEqual(expired.status_code, 403)
+        self.assertIn("48 heures est expiré", expired.json()["detail"])
+        listing = self.client.get("/techniciens/interventions")
+        self.assertIn("Délai expiré", listing.text)
+        self.assertNotIn(
+            f"/techniciens/interventions/{intervention_id}/modifier", listing.text
+        )
 
     def test_monthly_report_requires_login_and_includes_saved_activity(self) -> None:
         self.submit_intervention(1)

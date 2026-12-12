@@ -24,10 +24,11 @@ fieldset{border:0;border-top:1px solid var(--line);padding:20px 0 0;margin:0}leg
 @media print{.stock-summary table{font-size:8pt}.stock-summary th,.stock-summary td{padding:5px 4px}}
 .interventions-table{table-layout:fixed;font-size:12px}
 .interventions-table .col-date{width:10%}
-.interventions-table .col-technician{width:15%}
-.interventions-table .col-site{width:18%}
-.interventions-table .col-comment{width:29%}
-.interventions-table .col-materials{width:28%}
+.interventions-table .col-technician{width:13%}
+.interventions-table .col-site{width:16%}
+.interventions-table .col-assistant{width:14%}
+.interventions-table .col-comment{width:25%}
+.interventions-table .col-materials{width:22%}
 .intervention-comment{white-space:pre-wrap;overflow-wrap:anywhere}
 .intervention-material-list{margin:0;padding-left:16px}
 .intervention-material-list li+li{margin-top:3px}
@@ -37,4 +38,7 @@ fieldset{border:0;border-top:1px solid var(--line);padding:20px 0 0;margin:0}leg
   .interventions-table th,.interventions-table td{padding:5px 4px}
   .interventions-table thead{display:table-header-group}
   .interventions-table tr{break-inside:avoid}
+  .print-disabled{display:none!important}
 }
+.technician-interventions td{vertical-align:middle}
+.form-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}

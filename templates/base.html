@@ -20,6 +20,8 @@
         <button class="nav-button" type="submit">Déconnexion</button>
       </form>
       {% elif request.session.get("technician_id") %}
+      <a href="/techniciens/rapport">Rapport mensuel</a>
+      <a href="/techniciens/interventions">Mes interventions</a>
       <form class="inline" method="post" action="/techniciens/deconnexion">
         <input type="hidden" name="token" value="{{ csrf_token }}">
         <a href="/techniciens/mot-de-passe">Mon mot de passe</a>
@@ -31,7 +33,7 @@
       {% endif %}
     </nav>
   </header>
-  <main class="container">
+  <main class="container {{ 'print-disabled' if print_disabled else '' }}">
     {% block content %}{% endblock %}
   </main>
 </body>

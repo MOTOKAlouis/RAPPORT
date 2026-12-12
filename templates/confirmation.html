@@ -6,6 +6,12 @@
   <p class="eyebrow">FICHE ENREGISTRÉE</p>
   <h1>Merci, l’intervention est enregistrée.</h1>
   <p>Référence <strong>#{{ intervention.id }}</strong></p>
+  {% if intervention.assisting_technician %}
+  <p>Avec l’aide de <strong>{{ intervention.assisting_technician.name }}</strong></p>
+  {% endif %}
+  {% if request.session.get("technician_id") == intervention.technician_id %}
+  <a class="button secondary" href="/techniciens/interventions/{{ intervention.id }}/modifier">Modifier cette intervention (48 h)</a>
+  {% endif %}
   <a class="button primary" href="/interventions/nouvelle">Saisir une autre intervention</a>
 </section>
 {% endblock %}

@@ -17,6 +17,14 @@
   <label>Commentaire terrain *
     <textarea name="comment" rows="4" placeholder="Travaux réalisés, observations, suites à donner…" required></textarea>
   </label>
+  <label>Technicien ayant apporté son aide (facultatif)
+    <select name="assisting_technician_id">
+      <option value="">Aucun</option>
+      {% for assistant in assisting_technicians %}
+      <option value="{{ assistant.id }}">{{ assistant.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
   <fieldset>
     <legend>Matériel utilisé <span class="muted">(quantité à zéro si non utilisé)</span></legend>
     {% if materials %}

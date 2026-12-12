@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import os
 import secrets
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Generator
 
@@ -21,8 +21,10 @@ from sqlalchemy import (
     String,
     Text,
     create_engine,
+    delete,
     func,
     inspect,
+    or_,
     select,
     text,
     true,
@@ -58,7 +60,10 @@ class Technician(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120), unique=True)
     active: Mapped[bool] = mapped_column(default=True)
-    interventions: Mapped[list["Intervention"]] = relationship(back_populates="technician")
+    interventions: Mapped[list["Intervention"]] = relationship(
+        back_populates="technician",
+        foreign_keys="Intervention.technician_id",
+    )
 
 
 class Material(Base):
@@ -95,11 +100,20 @@ class Intervention(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     technician_id: Mapped[int] = mapped_column(ForeignKey("technicians.id"))
+    assisting_technician_id: Mapped[int | None] = mapped_column(
+        ForeignKey("technicians.id"), nullable=True
+    )
     date: Mapped[date] = mapped_column(Date)
     site: Mapped[str] = mapped_column(String(200))
     comment: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=datetime.now)
-    technician: Mapped[Technician] = relationship(back_populates="interventions")
+    technician: Mapped[Technician] = relationship(
+        back_populates="interventions",
+        foreign_keys=[technician_id],
+    )
+    assisting_technician: Mapped[Technician | None] = relationship(
+        foreign_keys=[assisting_technician_id]
+    )
     consumptions: Mapped[list["Consumption"]] = relationship(
         back_populates="intervention", cascade="all, delete-orphan"
     )
@@ -157,6 +171,13 @@ def ensure_schema() -> None:
                     "BOOLEAN NOT NULL DEFAULT TRUE"
                 )
             )
+            connection.execute(
+                text(
+                    "ALTER TABLE interventions "
+                    "ADD COLUMN IF NOT EXISTS assisting_technician_id "
+                    "INTEGER REFERENCES technicians(id)"
+                )
+            )
     elif engine.dialect.name == "sqlite":
         columns = {
             column["name"]
@@ -168,6 +189,19 @@ def ensure_schema() -> None:
                     text(
                         "ALTER TABLE technician_credentials "
                         "ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT TRUE"
+                    )
+                )
+        intervention_columns = {
+            column["name"]
+            for column in inspect(engine).get_columns("interventions")
+        }
+        if "assisting_technician_id" not in intervention_columns:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "ALTER TABLE interventions "
+                        "ADD COLUMN assisting_technician_id INTEGER "
+                        "REFERENCES technicians(id)"
                     )
                 )
     else:
@@ -306,11 +340,17 @@ def health() -> dict[str, str]:
 def new_intervention(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     technician = require_technician(request, db)
     materials = db.scalars(select(Material).order_by(Material.label)).all()
+    assisting_technicians = db.scalars(
+        select(Technician)
+        .where(Technician.active.is_(True), Technician.id != technician.id)
+        .order_by(Technician.name)
+    ).all()
     return render(
         request,
         "intervention_form.html",
         technician=technician,
         materials=materials,
+        assisting_technicians=assisting_technicians,
         today=date.today().isoformat(),
         error=request.query_params.get("erreur"),
         saved=None,
@@ -324,6 +364,7 @@ def save_intervention(
     intervention_date: str = Form(...),
     site: str = Form(...),
     comment: str = Form(...),
+    assisting_technician_id: int | None = Form(None),
     material_ids: list[int] = Form(default=[]),
     quantities: list[int] = Form(default=[]),
     db: Session = Depends(get_db),
@@ -348,6 +389,23 @@ def save_intervention(
                 status_code=400,
                 detail="Les quantités ne peuvent pas être négatives.",
             )
+        if assisting_technician_id is not None:
+            if assisting_technician_id == technician.id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Le technicien assistant doit être une autre personne.",
+                )
+            assistant = db.scalar(
+                select(Technician).where(
+                    Technician.id == assisting_technician_id,
+                    Technician.active.is_(True),
+                )
+            )
+            if assistant is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Le technicien assistant sélectionné est introuvable ou inactif.",
+                )
 
         requested: dict[int, int] = {}
         for material_id, quantity in zip(material_ids, quantities):
@@ -355,6 +413,7 @@ def save_intervention(
 
         intervention = Intervention(
             technician_id=technician.id,
+            assisting_technician_id=assisting_technician_id,
             date=parsed_date,
             site=site,
             comment=comment,
@@ -401,6 +460,212 @@ def save_intervention(
             )
         intervention_id = intervention.id
     return RedirectResponse(f"/interventions/confirmation/{intervention_id}", status_code=303)
+
+
+def intervention_edit_deadline(intervention: Intervention) -> datetime:
+    return intervention.created_at + timedelta(hours=48)
+
+
+def editable_intervention(
+    request: Request,
+    db: Session,
+    intervention_id: int,
+) -> tuple[Technician, Intervention]:
+    technician = require_technician(request, db)
+    intervention = db.scalar(
+        select(Intervention).where(
+            Intervention.id == intervention_id,
+            Intervention.technician_id == technician.id,
+        ).with_for_update()
+    )
+    if intervention is None:
+        raise HTTPException(status_code=404, detail="Intervention introuvable.")
+    if datetime.now() > intervention_edit_deadline(intervention):
+        raise HTTPException(
+            status_code=403,
+            detail="Le délai de modification de 48 heures est expiré.",
+        )
+    return technician, intervention
+
+
+@app.get("/techniciens/interventions", response_class=HTMLResponse)
+def technician_interventions(
+    request: Request, db: Session = Depends(get_db)
+) -> HTMLResponse:
+    technician = require_technician(request, db)
+    interventions = db.scalars(
+        select(Intervention)
+        .where(Intervention.technician_id == technician.id)
+        .order_by(Intervention.created_at.desc(), Intervention.id.desc())
+    ).all()
+    deadlines = {
+        intervention.id: intervention_edit_deadline(intervention)
+        for intervention in interventions
+    }
+    return render(
+        request,
+        "technician_interventions.html",
+        interventions=interventions,
+        deadlines=deadlines,
+        now=datetime.now(),
+    )
+
+
+@app.get(
+    "/techniciens/interventions/{intervention_id}/modifier",
+    response_class=HTMLResponse,
+)
+def edit_intervention_page(
+    request: Request,
+    intervention_id: int,
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    technician, intervention = editable_intervention(request, db, intervention_id)
+    materials = db.scalars(select(Material).order_by(Material.label)).all()
+    assisting_technicians = db.scalars(
+        select(Technician)
+        .where(
+            Technician.id != technician.id,
+            (
+                Technician.active.is_(True)
+                | (Technician.id == intervention.assisting_technician_id)
+            ),
+        )
+        .order_by(Technician.name)
+    ).all()
+    quantities = {
+        consumption.material_id: consumption.quantity
+        for consumption in intervention.consumptions
+    }
+    return render(
+        request,
+        "intervention_edit.html",
+        intervention=intervention,
+        materials=materials,
+        quantities=quantities,
+        assisting_technicians=assisting_technicians,
+        deadline=intervention_edit_deadline(intervention),
+        error=request.query_params.get("erreur"),
+    )
+
+
+@app.post("/techniciens/interventions/{intervention_id}/modifier")
+def edit_intervention(
+    request: Request,
+    intervention_id: int,
+    token: str = Form(...),
+    intervention_date: str = Form(...),
+    site: str = Form(...),
+    comment: str = Form(...),
+    assisting_technician_id: int | None = Form(None),
+    material_ids: list[int] = Form(default=[]),
+    quantities: list[int] = Form(default=[]),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    with db.begin():
+        technician, intervention = editable_intervention(
+            request, db, intervention_id
+        )
+        check_csrf(request, token)
+        if len(material_ids) != len(quantities):
+            raise HTTPException(status_code=400, detail="Lignes de matériel invalides.")
+        try:
+            parsed_date = date.fromisoformat(intervention_date)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="La date saisie est invalide.")
+        site, comment = site.strip(), comment.strip()
+        if not site or not comment:
+            raise HTTPException(
+                status_code=400,
+                detail="Le site et le commentaire sont obligatoires.",
+            )
+        if any(quantity < 0 for quantity in quantities):
+            raise HTTPException(
+                status_code=400,
+                detail="Les quantités ne peuvent pas être négatives.",
+            )
+        if assisting_technician_id is not None:
+            if assisting_technician_id == technician.id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Le technicien assistant doit être une autre personne.",
+                )
+            assistant = db.scalar(
+                select(Technician).where(
+                    Technician.id == assisting_technician_id,
+                    (
+                        Technician.active.is_(True)
+                        | (Technician.id == intervention.assisting_technician_id)
+                    ),
+                )
+            )
+            if assistant is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Le technicien assistant sélectionné est introuvable ou inactif.",
+                )
+
+        requested: dict[int, int] = {}
+        for material_id, quantity in zip(material_ids, quantities):
+            requested[material_id] = requested.get(material_id, 0) + quantity
+        previous = {
+            consumption.material_id: consumption.quantity
+            for consumption in intervention.consumptions
+        }
+        for material_id in set(previous) | set(requested):
+            old_quantity = previous.get(material_id, 0)
+            new_quantity = requested.get(material_id, 0)
+            if old_quantity == new_quantity:
+                continue
+            result = db.execute(
+                update(Material)
+                .where(
+                    Material.id == material_id,
+                    Material.stock + old_quantity >= new_quantity,
+                )
+                .values(stock=Material.stock + old_quantity - new_quantity)
+            )
+            if result.rowcount != 1:
+                material = db.get(Material, material_id)
+                if material is None:
+                    detail = "Matériel inconnu. Aucune modification n’a été enregistrée."
+                else:
+                    available = material.stock + old_quantity
+                    detail = (
+                        f"Stock insuffisant pour {material.label} : "
+                        f"{available} {material.unit} disponible(s). "
+                        "Aucune modification n’a été enregistrée."
+                    )
+                raise HTTPException(status_code=400, detail=detail)
+            db.add(
+                StockMovement(
+                    material_id=material_id,
+                    movement_type="adjustment",
+                    quantity_delta=old_quantity - new_quantity,
+                    effective_date=date.today(),
+                    intervention_id=intervention.id,
+                )
+            )
+
+        db.execute(
+            delete(Consumption).where(
+                Consumption.intervention_id == intervention.id
+            )
+        )
+        for material_id, quantity in requested.items():
+            if quantity:
+                db.add(
+                    Consumption(
+                        intervention_id=intervention.id,
+                        material_id=material_id,
+                        quantity=quantity,
+                    )
+                )
+        intervention.date = parsed_date
+        intervention.site = site
+        intervention.comment = comment
+        intervention.assisting_technician_id = assisting_technician_id
+    return RedirectResponse("/techniciens/interventions", status_code=303)
 
 
 @app.get("/interventions/confirmation/{intervention_id}", response_class=HTMLResponse)
@@ -568,6 +833,35 @@ def monthly_report(
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     require_admin(request, db)
+    return render(
+        request,
+        "report.html",
+        **monthly_report_context(mois, annee, db),
+        technician_view=False,
+        print_disabled=False,
+    )
+
+
+@app.get("/techniciens/rapport", response_class=HTMLResponse)
+def technician_monthly_report(
+    request: Request,
+    mois: int = date.today().month,
+    annee: int = date.today().year,
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    require_technician(request, db)
+    return render(
+        request,
+        "report.html",
+        **monthly_report_context(mois, annee, db),
+        technician_view=True,
+        print_disabled=True,
+    )
+
+
+def monthly_report_context(
+    mois: int, annee: int, db: Session
+) -> dict[str, object]:
     if not 1 <= mois <= 12 or not 2000 <= annee <= 2100:
         raise HTTPException(status_code=400, detail="Période invalide.")
     start, end = month_bounds(annee, mois)
@@ -642,25 +936,29 @@ def monthly_report(
             }
         )
     technician_totals = db.execute(
-        select(Technician.name, func.count(Intervention.id))
-        .join(Intervention, Intervention.technician_id == Technician.id)
+        select(Technician.name, func.count(func.distinct(Intervention.id)))
+        .join(
+            Intervention,
+            or_(
+                Intervention.technician_id == Technician.id,
+                Intervention.assisting_technician_id == Technician.id,
+            ),
+        )
         .where(Intervention.date >= start, Intervention.date < end)
         .group_by(Technician.id)
         .order_by(Technician.name)
     ).all()
-    return render(
-        request,
-        "report.html",
-        year=annee,
-        month=mois,
-        interventions=interventions,
-        totals=totals,
-        stock_history_complete=stock_history_complete,
-        tracking_start=tracking_start,
-        technician_totals=technician_totals,
-        manager_comment=report.manager_comment if report else "",
-        issued_at=datetime.now().strftime("%d/%m/%Y %H:%M"),
-    )
+    return {
+        "year": annee,
+        "month": mois,
+        "interventions": interventions,
+        "totals": totals,
+        "stock_history_complete": stock_history_complete,
+        "tracking_start": tracking_start,
+        "technician_totals": technician_totals,
+        "manager_comment": report.manager_comment if report else "",
+        "issued_at": datetime.now().strftime("%d/%m/%Y %H:%M"),
+    }
 
 
 @app.post("/admin/rapport/commentaire")

@@ -7,11 +7,11 @@
     <h1>{{ "%02d"|format(month) }}/{{ year }}</h1>
     <p>Édité le {{ issued_at }} · {{ interventions|length }} intervention(s)</p>
   </div>
-  <form class="period-picker no-print" method="get" action="/admin/rapport">
+  <form class="period-picker no-print" method="get" action="{{ '/techniciens/rapport' if technician_view else '/admin/rapport' }}">
     <label>Mois<input type="number" name="mois" min="1" max="12" value="{{ month }}"></label>
     <label>Année<input type="number" name="annee" min="2000" max="2100" value="{{ year }}"></label>
     <button class="button secondary" type="submit">Afficher</button>
-    <button class="button primary" type="button" onclick="window.print()">Imprimer / PDF</button>
+    {% if not technician_view %}<button class="button primary" type="button" onclick="window.print()">Imprimer / PDF</button>{% endif %}
   </form>
 </section>
 <section class="report-section">
@@ -54,6 +54,7 @@
         <col class="col-date">
         <col class="col-technician">
         <col class="col-site">
+        <col class="col-assistant">
         <col class="col-comment">
         <col class="col-materials">
       </colgroup>
@@ -62,6 +63,7 @@
           <th>Date</th>
           <th>Technicien</th>
           <th>Client / site</th>
+          <th>Avec l’aide de</th>
           <th>Commentaire terrain</th>
           <th>Matériel utilisé</th>
         </tr>
@@ -72,6 +74,7 @@
           <td>{{ item.date.strftime("%d/%m/%Y") }}</td>
           <td>{{ item.technician.name }}</td>
           <td>{{ item.site }}</td>
+          <td>{{ item.assisting_technician.name if item.assisting_technician else "—" }}</td>
           <td class="intervention-comment">{{ item.comment }}</td>
           <td>
             {% if item.consumptions %}
@@ -86,7 +89,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="5">Aucune intervention sur cette période.</td></tr>
+        <tr><td colspan="6">Aucune intervention sur cette période.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -95,6 +98,7 @@
 <section class="report-section">
   <h2>Commentaires & observations</h2>
   <div class="manager-comment">{{ manager_comment or "Aucun commentaire du responsable." }}</div>
+  {% if not technician_view %}
   <form class="no-print form-stack comment-form" method="post" action="/admin/rapport/commentaire">
     <input type="hidden" name="token" value="{{ csrf_token }}">
     <input type="hidden" name="mois" value="{{ month }}">
@@ -103,5 +107,6 @@
     <button class="button secondary" type="submit">Enregistrer le commentaire</button>
   </form>
   <div class="signature"><span>Signature du responsable</span><span>Date :</span></div>
+  {% endif %}
 </section>
 {% endblock %}

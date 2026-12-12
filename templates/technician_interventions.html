@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Mes interventions{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <h1>Mes interventions</h1>
+  <p>Vous pouvez modifier une intervention jusqu’à 48 heures après son enregistrement.</p>
+</section>
+<div class="table-wrap">
+  <table class="technician-interventions">
+    <thead>
+      <tr><th>Date</th><th>Client / site</th><th>Technicien assistant</th><th>Matériel utilisé</th><th>Délai de modification</th><th>Action</th></tr>
+    </thead>
+    <tbody>
+      {% for item in interventions %}
+      {% set deadline = deadlines[item.id] %}
+      <tr>
+        <td>{{ item.date.strftime("%d/%m/%Y") }}</td>
+        <td>{{ item.site }}</td>
+        <td>{{ item.assisting_technician.name if item.assisting_technician else "—" }}</td>
+        <td>
+          {% if item.consumptions %}
+          <ul class="intervention-material-list">
+            {% for consumption in item.consumptions %}
+            <li>{{ consumption.material.label }} : {{ consumption.quantity }} {{ consumption.material.unit }}</li>
+            {% endfor %}
+          </ul>
+          {% else %}Aucun matériel{% endif %}
+        </td>
+        <td>
+          {% if now <= deadline %}
+          Modifiable jusqu’au {{ deadline.strftime("%d/%m/%Y à %H:%M") }}
+          {% else %}Délai expiré{% endif %}
+        </td>
+        <td>
+          {% if now <= deadline %}
+          <a class="button secondary small" href="/techniciens/interventions/{{ item.id }}/modifier">Modifier</a>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6">Vous n’avez pas encore enregistré d’intervention.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
