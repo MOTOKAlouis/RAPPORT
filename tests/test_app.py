@@ -401,6 +401,61 @@ class InterventionFlowTests(unittest.TestCase):
                 -17,
             )
 
+    def test_admin_dashboard_shows_current_metrics_and_recent_signalements(self) -> None:
+        self.submit_signalement()
+        self.submit_signalement(reporter_name=None)
+        with app.SessionLocal.begin() as db:
+            db.query(app.PanneSignalement).filter_by(id=2).one().status = "in_progress"
+            db.get(app.Material, 1).stock = 0
+            db.add(
+                app.Intervention(
+                    technician_id=1,
+                    date=app.date.today(),
+                    site="Intervention du tableau de bord",
+                    comment="Travaux de test",
+                )
+            )
+        self.login_admin()
+
+        dashboard = self.client.get("/admin")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertNotIn(
+            'href="/signalements/nouveau">Signaler une panne</a>', dashboard.text
+        )
+        self.assertRegex(
+            dashboard.text,
+            r"Signalements en attente</span>\s*<strong>1</strong>",
+        )
+        self.assertRegex(
+            dashboard.text,
+            r"Signalements en cours</span>\s*<strong>1</strong>",
+        )
+        self.assertRegex(
+            dashboard.text,
+            r"Interventions ce mois</span>\s*<strong>1</strong>",
+        )
+        self.assertRegex(
+            dashboard.text,
+            r"Matériels épuisés</span>\s*<strong>1</strong>",
+        )
+        self.assertIn("Derniers signalements", dashboard.text)
+        self.assertIn("Intervention du tableau de bord", dashboard.text)
+
+    def test_technician_profile_shows_own_name_username_and_password_option(self) -> None:
+        unauthenticated = TestClient(app.app, follow_redirects=False)
+        denied = unauthenticated.get("/techniciens/profil")
+        self.assertEqual(denied.status_code, 303)
+        self.assertEqual(denied.headers["location"], "/techniciens/connexion")
+        unauthenticated.close()
+
+        self.login_technician()
+        profile = self.client.get("/techniciens/profil")
+        self.assertEqual(profile.status_code, 200)
+        self.assertIn("Technicien test", profile.text)
+        self.assertIn("tech.test", profile.text)
+        self.assertIn('href="/techniciens/mot-de-passe"', profile.text)
+        self.assertIn('href="/techniciens/profil"', profile.text)
+
     def test_report_marks_pre_tracking_stock_balances_as_unavailable(self) -> None:
         self.login_admin()
         report = self.client.get("/admin/rapport?mois=11&annee=2026")

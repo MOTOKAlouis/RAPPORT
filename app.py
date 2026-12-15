@@ -978,6 +978,20 @@ def technician_password_page(
     )
 
 
+@app.get("/techniciens/profil", response_class=HTMLResponse)
+def technician_profile(
+    request: Request, db: Session = Depends(get_db)
+) -> HTMLResponse:
+    technician = require_technician(request, db)
+    credential = db.get(TechnicianCredential, technician.id)
+    return render(
+        request,
+        "technician_profile.html",
+        technician=technician,
+        credential=credential,
+    )
+
+
 @app.post("/techniciens/mot-de-passe")
 def technician_change_password(
     request: Request,
@@ -1020,10 +1034,56 @@ def admin_home(
     request: Request, db: Session = Depends(get_db)
 ) -> HTMLResponse:
     require_admin(request, db)
+    today = date.today()
+    month_start, next_month = month_bounds(today.year, today.month)
     recent = db.scalars(
-        select(Intervention).order_by(Intervention.date.desc(), Intervention.id.desc()).limit(10)
+        select(Intervention)
+        .order_by(Intervention.date.desc(), Intervention.id.desc())
+        .limit(6)
     ).all()
-    return render(request, "admin.html", recent=recent)
+    recent_signalements = db.scalars(
+        select(PanneSignalement)
+        .order_by(PanneSignalement.created_at.desc(), PanneSignalement.id.desc())
+        .limit(6)
+    ).all()
+    metrics = {
+        "pending_signalements": db.scalar(
+            select(func.count(PanneSignalement.id)).where(
+                PanneSignalement.status == "pending"
+            )
+        )
+        or 0,
+        "in_progress_signalements": db.scalar(
+            select(func.count(PanneSignalement.id)).where(
+                PanneSignalement.status == "in_progress"
+            )
+        )
+        or 0,
+        "interventions_this_month": db.scalar(
+            select(func.count(Intervention.id)).where(
+                Intervention.date >= month_start,
+                Intervention.date < next_month,
+            )
+        )
+        or 0,
+        "empty_materials": db.scalar(
+            select(func.count(Material.id)).where(Material.stock == 0)
+        )
+        or 0,
+    }
+    return render(
+        request,
+        "admin.html",
+        recent=recent,
+        recent_signalements=recent_signalements,
+        status_labels={
+            "pending": "En attente",
+            "in_progress": "En cours",
+            "resolved": "Résolue",
+        },
+        metrics=metrics,
+        current_month=f"{today.month:02d}/{today.year}",
+    )
 
 
 @app.get("/admin/signalements", response_class=HTMLResponse)

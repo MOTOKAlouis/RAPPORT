@@ -13,7 +13,7 @@
       <div class="sidebar-links">
         {% if request.session.get("technician_id") %}
         <a class="primary-action" href="/interventions/nouvelle">Panne résolue</a>
-        {% else %}
+        {% elif not request.session.get("admin_id") %}
         <a class="primary-action" href="/signalements/nouveau">Signaler une panne</a>
         {% endif %}
         {% if request.session.get("admin_id") %}
@@ -27,6 +27,7 @@
         <a href="/techniciens/signalements">Signalements à traiter</a>
         <a href="/techniciens/rapport">Rapport mensuel</a>
         <a href="/techniciens/interventions">Mes interventions</a>
+        <a href="/techniciens/profil">Mon profil</a>
         <a href="/techniciens/mot-de-passe">Mon mot de passe</a>
         {% else %}
         <p class="sidebar-label">Connexion</p>

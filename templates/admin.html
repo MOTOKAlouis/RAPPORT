@@ -1,21 +1,86 @@
 {% extends "base.html" %}
-{% block title %}Administration{% endblock %}
+{% block title %}Tableau de bord admin{% endblock %}
 {% block content %}
-<section class="page-heading">
-  <p class="eyebrow">ESPACE RESPONSABLE</p>
-  <h1>Administration</h1>
-  <p>Consultez les interventions récentes ou ouvrez le rapport du mois.</p>
+<section class="dashboard-hero">
+  <div>
+    <p class="eyebrow">ESPACE RESPONSABLE</p>
+    <h1>Tableau de bord</h1>
+    <p>Vue d’ensemble de l’activité et des opérations en cours.</p>
+  </div>
+  <span class="dashboard-period">Données du {{ current_month }}</span>
 </section>
-<div class="action-grid no-print">
-  <a class="card action-card" href="/admin/rapport"><strong>Rapport mensuel</strong><span>Activité, consommations et impression A4</span></a>
-  <a class="card action-card" href="/admin/signalements"><strong>Signalements</strong><span>Consulter et corriger les pannes signalées</span></a>
-  <a class="card action-card" href="/admin/gestion"><strong>Gestion</strong><span>Techniciens, catalogue et niveaux de stock</span></a>
+
+<section class="dashboard-stat-grid" aria-label="Indicateurs clés">
+  <article class="metric-card metric-pending">
+    <span>Signalements en attente</span>
+    <strong>{{ metrics.pending_signalements }}</strong>
+    <small>À prendre en charge</small>
+  </article>
+  <article class="metric-card metric-progress">
+    <span>Signalements en cours</span>
+    <strong>{{ metrics.in_progress_signalements }}</strong>
+    <small>Pris en charge par l’équipe</small>
+  </article>
+  <article class="metric-card metric-interventions">
+    <span>Interventions ce mois</span>
+    <strong>{{ metrics.interventions_this_month }}</strong>
+    <small>Enregistrées en {{ current_month }}</small>
+  </article>
+  <article class="metric-card metric-stock">
+    <span>Matériels épuisés</span>
+    <strong>{{ metrics.empty_materials }}</strong>
+    <small>À réapprovisionner</small>
+  </article>
+</section>
+
+<section class="dashboard-actions no-print" aria-label="Actions rapides">
+  <a class="dashboard-action" href="/admin/signalements"><span class="action-icon">01</span><span><strong>Gérer les signalements</strong><small>Consulter, modifier ou supprimer</small></span><b aria-hidden="true">→</b></a>
+  <a class="dashboard-action" href="/admin/rapport"><span class="action-icon">02</span><span><strong>Ouvrir les rapports</strong><small>Activité, stocks et impression</small></span><b aria-hidden="true">→</b></a>
+  <a class="dashboard-action" href="/admin/gestion"><span class="action-icon">03</span><span><strong>Gérer l’équipe et le stock</strong><small>Comptes, catalogue et quantités</small></span><b aria-hidden="true">→</b></a>
+</section>
+
+<div class="dashboard-panels">
+  <section class="dashboard-panel">
+    <div class="dashboard-panel-heading">
+      <div><p class="eyebrow">ACTIVITÉ RÉCENTE</p><h2>Derniers signalements</h2></div>
+      <a href="/admin/signalements">Tout voir</a>
+    </div>
+    {% if recent_signalements %}
+    <div class="dashboard-activity-list">
+      {% for item in recent_signalements %}
+      <article class="dashboard-activity">
+        <span class="activity-marker {{ item.status }}" aria-hidden="true"></span>
+        <div class="activity-copy">
+          <strong>{{ item.site }}</strong>
+          <span>{{ item.description }}</span>
+          <small>{{ item.created_at.strftime("%d/%m/%Y à %H:%M") }}</small>
+        </div>
+        <span class="signalement-status {{ item.status }}">{{ status_labels[item.status] }}</span>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}<p class="empty-state">Aucun signalement enregistré.</p>{% endif %}
+  </section>
+
+  <section class="dashboard-panel">
+    <div class="dashboard-panel-heading">
+      <div><p class="eyebrow">SUIVI TERRAIN</p><h2>Dernières interventions</h2></div>
+      <a href="/admin/rapport">Rapport complet</a>
+    </div>
+    {% if recent %}
+    <div class="dashboard-activity-list">
+      {% for item in recent %}
+      <article class="dashboard-activity">
+        <span class="activity-marker intervention" aria-hidden="true"></span>
+        <div class="activity-copy">
+          <strong>{{ item.site }}</strong>
+          <span>{{ item.technician.name }} · {{ item.comment }}</span>
+          <small>{{ item.date.strftime("%d/%m/%Y") }}</small>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}<p class="empty-state">Aucune intervention enregistrée.</p>{% endif %}
+  </section>
 </div>
-<h2>Interventions récentes</h2>
-{% if recent %}
-<div class="table-wrap"><table>
-  <thead><tr><th>Date</th><th>Technicien</th><th>Client / site</th><th>Commentaire</th></tr></thead>
-  <tbody>{% for item in recent %}<tr><td>{{ item.date.strftime("%d/%m/%Y") }}</td><td>{{ item.technician.name }}</td><td>{{ item.site }}</td><td>{{ item.comment }}</td></tr>{% endfor %}</tbody>
-</table></div>
-{% else %}<p class="muted">Aucune intervention enregistrée.</p>{% endif %}
 {% endblock %}

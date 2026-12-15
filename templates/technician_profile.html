@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Mon profil technicien{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <p class="eyebrow">ESPACE TECHNICIEN</p>
+  <h1>Mon profil</h1>
+  <p>Informations de votre compte. Pour toute correction du nom ou de l’identifiant, contactez le responsable.</p>
+</section>
+<section class="card profile-card">
+  <div class="profile-avatar" aria-hidden="true">{{ technician.name[:1]|upper }}</div>
+  <div class="profile-details">
+    <p class="eyebrow">COMPTE TECHNICIEN</p>
+    <h2>{{ technician.name }}</h2>
+    <dl class="profile-fields">
+      <div><dt>Nom</dt><dd>{{ technician.name }}</dd></div>
+      <div><dt>Identifiant</dt><dd>{{ credential.username }}</dd></div>
+      <div><dt>Statut</dt><dd><span class="profile-status">Compte actif</span></dd></div>
+    </dl>
+    <a class="button secondary" href="/techniciens/mot-de-passe">Modifier mon mot de passe</a>
+  </div>
+</section>
+{% endblock %}
