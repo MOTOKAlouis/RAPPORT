@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Modifier le signalement{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <p class="eyebrow">ESPACE RESPONSABLE · SIGNALEMENT #{{ signalement.id }}</p>
+  <h1>Modifier le signalement</h1>
+  <p>Le statut n’est pas modifié ici et reste lié à l’intervention des techniciens.</p>
+</section>
+<form class="card form-stack" method="post" action="/admin/signalements/{{ signalement.id }}/modifier">
+  <input type="hidden" name="token" value="{{ csrf_token }}">
+  <label>Nom du déclarant (facultatif)
+    <input type="text" name="reporter_name" maxlength="120" value="{{ signalement.reporter_name or '' }}">
+  </label>
+  <label>Téléphone du client (facultatif)
+    <input type="tel" name="client_phone" maxlength="40" value="{{ signalement.client_phone or '' }}">
+  </label>
+  <label>Client / site *
+    <input type="text" name="site" maxlength="200" value="{{ signalement.site }}" required>
+  </label>
+  <label>Description de la panne *
+    <textarea name="description" rows="5" maxlength="5000" required>{{ signalement.description }}</textarea>
+  </label>
+  <div class="form-actions">
+    <button class="button primary" type="submit">Enregistrer les modifications</button>
+    <a class="button secondary" href="/admin/signalements">Annuler</a>
+  </div>
+</form>
+{% endblock %}

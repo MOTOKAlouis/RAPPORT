@@ -1026,6 +1026,90 @@ def admin_home(
     return render(request, "admin.html", recent=recent)
 
 
+@app.get("/admin/signalements", response_class=HTMLResponse)
+def admin_signalements(
+    request: Request, db: Session = Depends(get_db)
+) -> HTMLResponse:
+    require_admin(request, db)
+    signalements = db.scalars(
+        select(PanneSignalement).order_by(
+            PanneSignalement.created_at.desc(), PanneSignalement.id.desc()
+        )
+    ).all()
+    status_labels = {
+        "pending": "En attente",
+        "in_progress": "En cours",
+        "resolved": "Résolue",
+    }
+    return render(
+        request,
+        "admin_signalements.html",
+        signalements=signalements,
+        status_labels=status_labels,
+        message=(
+            "Le signalement a été modifié."
+            if request.query_params.get("modifie")
+            else None
+        ),
+    )
+
+
+@app.get(
+    "/admin/signalements/{signalement_id}/modifier",
+    response_class=HTMLResponse,
+)
+def admin_edit_signalement_page(
+    request: Request,
+    signalement_id: int,
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    require_admin(request, db)
+    signalement = db.get(PanneSignalement, signalement_id)
+    if signalement is None:
+        raise HTTPException(status_code=404, detail="Signalement introuvable.")
+    return render(request, "admin_signalement_edit.html", signalement=signalement)
+
+
+@app.post("/admin/signalements/{signalement_id}/modifier")
+def admin_edit_signalement(
+    request: Request,
+    signalement_id: int,
+    token: str = Form(...),
+    reporter_name: str = Form(""),
+    client_phone: str = Form(""),
+    site: str = Form(...),
+    description: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    with db.begin():
+        require_admin(request, db)
+        check_csrf(request, token)
+        signalement = db.get(PanneSignalement, signalement_id)
+        if signalement is None:
+            raise HTTPException(status_code=404, detail="Signalement introuvable.")
+        reporter_name = reporter_name.strip() or None
+        client_phone = client_phone.strip() or None
+        site = site.strip()
+        description = description.strip()
+        if not site or not description:
+            raise HTTPException(
+                status_code=400,
+                detail="Le client / site et la description sont obligatoires.",
+            )
+        if (
+            (reporter_name is not None and len(reporter_name) > 120)
+            or (client_phone is not None and len(client_phone) > 40)
+            or len(site) > 200
+            or len(description) > 5000
+        ):
+            raise HTTPException(status_code=400, detail="Un des champs est trop long.")
+        signalement.reporter_name = reporter_name
+        signalement.client_phone = client_phone
+        signalement.site = site
+        signalement.description = description
+    return RedirectResponse("/admin/signalements?modifie=1", status_code=303)
+
+
 @app.get("/admin/rapport", response_class=HTMLResponse)
 def monthly_report(
     request: Request,

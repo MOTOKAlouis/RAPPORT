@@ -184,6 +184,57 @@ class InterventionFlowTests(unittest.TestCase):
             signalement = db.query(app.PanneSignalement).one()
             self.assertIsNone(signalement.reporter_name)
 
+    def test_admin_can_edit_signalement_details_without_changing_its_status(self) -> None:
+        submitted = self.submit_signalement()
+        tracking_url = submitted.headers["location"]
+        self.login_admin()
+
+        listing = self.client.get("/admin/signalements")
+        self.assertEqual(listing.status_code, 200)
+        self.assertIn("Signalements", listing.text)
+        self.assertIn("Client 55", listing.text)
+        self.assertIn("/admin/signalements/1/modifier", listing.text)
+
+        form = self.client.get("/admin/signalements/1/modifier")
+        self.assertEqual(form.status_code, 200)
+        updated = self.client.post(
+            "/admin/signalements/1/modifier",
+            data={
+                "token": self.csrf(form),
+                "reporter_name": "",
+                "client_phone": "+33987654321",
+                "site": "Client 55 — bâtiment B",
+                "description": "Le câble a été sectionné par un camion.",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(updated.status_code, 303)
+        self.assertEqual(
+            updated.headers["location"], "/admin/signalements?modifie=1"
+        )
+
+        with app.SessionLocal() as db:
+            signalement = db.get(app.PanneSignalement, 1)
+            self.assertIsNone(signalement.reporter_name)
+            self.assertEqual(signalement.client_phone, "+33987654321")
+            self.assertEqual(signalement.site, "Client 55 — bâtiment B")
+            self.assertEqual(signalement.status, "pending")
+
+        tracking = self.client.get(tracking_url)
+        self.assertIn("Client 55 — bâtiment B", tracking.text)
+        self.assertIn("Le câble a été sectionné par un camion.", tracking.text)
+        self.assertNotIn("+33987654321", tracking.text)
+
+    def test_signalement_admin_pages_require_admin_login(self) -> None:
+        client = TestClient(app.app, follow_redirects=False)
+        listing = client.get("/admin/signalements")
+        edit = client.get("/admin/signalements/1/modifier")
+        self.assertEqual(listing.status_code, 303)
+        self.assertEqual(listing.headers["location"], "/admin/login")
+        self.assertEqual(edit.status_code, 303)
+        self.assertEqual(edit.headers["location"], "/admin/login")
+        client.close()
+
     def test_technician_claims_signalement_and_closes_it_with_an_intervention(self) -> None:
         submitted = self.submit_signalement()
         tracking_url = submitted.headers["location"]

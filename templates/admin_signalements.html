@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Signalements{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <p class="eyebrow">ESPACE RESPONSABLE</p>
+  <h1>Signalements</h1>
+  <p>Consultez et corrigez les informations des pannes signalées. Le statut reste géré par le suivi technique.</p>
+</section>
+{% if message %}<div class="notice">{{ message }}</div>{% endif %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Date</th><th>Client / site</th><th>Téléphone client</th><th>État</th><th>Action</th></tr>
+    </thead>
+    <tbody>
+      {% for item in signalements %}
+      <tr>
+        <td>{{ item.created_at.strftime("%d/%m/%Y à %H:%M") }}</td>
+        <td>
+          <strong>{{ item.site }}</strong>
+          <p class="intervention-comment">{{ item.description }}</p>
+          <small>Déclarant : {{ item.reporter_name or "Non précisé" }}</small>
+        </td>
+        <td>{{ item.client_phone or "Non renseigné" }}</td>
+        <td><span class="signalement-status {{ item.status }}">{{ status_labels[item.status] }}</span></td>
+        <td><a class="button secondary small" href="/admin/signalements/{{ item.id }}/modifier">Modifier</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5">Aucun signalement enregistré.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
