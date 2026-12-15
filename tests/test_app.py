@@ -26,6 +26,7 @@ class InterventionFlowTests(unittest.TestCase):
             db.query(app.StockMovement).delete()
             db.query(app.StockLedgerStart).delete()
             db.query(app.Consumption).delete()
+            db.query(app.PanneSignalement).delete()
             db.query(app.Intervention).delete()
             db.query(app.MonthlyReport).delete()
             db.query(app.Material).delete()
@@ -133,6 +134,103 @@ class InterventionFlowTests(unittest.TestCase):
             },
             follow_redirects=False,
         )
+
+    def submit_signalement(self, reporter_name="Déclarant test"):
+        page = self.client.get("/signalements/nouveau")
+        data = {
+            "token": self.csrf(page),
+            "reporter_phone": "+33123456789",
+            "site": "Client 55",
+            "description": "Le camion a coupé le câble Internet.",
+        }
+        if reporter_name is not None:
+            data["reporter_name"] = reporter_name
+        return self.client.post("/signalements", data=data, follow_redirects=False)
+
+    def test_public_can_submit_and_track_signalement_without_exposing_contact(self) -> None:
+        page = self.client.get("/signalements/nouveau")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('name="reporter_name"', page.text)
+        self.assertIn("Votre nom (facultatif)", page.text)
+        name_input = next(
+            line for line in page.text.splitlines() if 'name="reporter_name"' in line
+        )
+        self.assertNotIn("required", name_input)
+        self.assertIn('name="reporter_phone"', page.text)
+
+        submitted = self.submit_signalement()
+        self.assertEqual(submitted.status_code, 303)
+        self.assertTrue(submitted.headers["location"].startswith("/signalements/suivi/"))
+        tracking = self.client.get(submitted.headers["location"])
+        self.assertEqual(tracking.status_code, 200)
+        self.assertIn("Client 55", tracking.text)
+        self.assertIn("Le camion a coupé le câble Internet.", tracking.text)
+        self.assertIn("En attente de prise en charge", tracking.text)
+        self.assertNotIn("Déclarant test", tracking.text)
+        self.assertNotIn("+33123456789", tracking.text)
+
+        with app.SessionLocal() as db:
+            signalement = db.query(app.PanneSignalement).one()
+            self.assertEqual(signalement.reporter_name, "Déclarant test")
+            self.assertEqual(signalement.reporter_phone, "+33123456789")
+
+    def test_public_can_submit_signalement_without_a_name(self) -> None:
+        submitted = self.submit_signalement(reporter_name=None)
+        self.assertEqual(submitted.status_code, 303)
+        with app.SessionLocal() as db:
+            signalement = db.query(app.PanneSignalement).one()
+            self.assertIsNone(signalement.reporter_name)
+
+    def test_technician_claims_signalement_and_closes_it_with_an_intervention(self) -> None:
+        submitted = self.submit_signalement()
+        tracking_url = submitted.headers["location"]
+
+        unauthenticated = TestClient(app.app, follow_redirects=False)
+        protected = unauthenticated.get("/techniciens/signalements")
+        self.assertEqual(protected.status_code, 303)
+        self.assertEqual(protected.headers["location"], "/techniciens/connexion")
+        unauthenticated.close()
+
+        self.login_technician()
+        queue = self.client.get("/techniciens/signalements")
+        self.assertEqual(queue.status_code, 200)
+        self.assertIn("Déclarant test", queue.text)
+        self.assertIn("+33123456789", queue.text)
+        claim = self.client.post(
+            "/techniciens/signalements/1/prendre-en-charge",
+            data={"token": self.csrf(queue)},
+            follow_redirects=False,
+        )
+        self.assertEqual(claim.status_code, 303)
+
+        form = self.client.get("/interventions/nouvelle?signalement_id=1")
+        self.assertEqual(form.status_code, 200)
+        self.assertIn('name="signalement_id" value="1"', form.text)
+        self.assertIn('name="site" maxlength="200" value="Client 55"', form.text)
+        saved = self.client.post(
+            "/interventions",
+            data={
+                "token": self.csrf(form),
+                "intervention_date": "2026-12-01",
+                "site": "Client 55",
+                "comment": "Panne signalée : le câble a été coupé. Réparation effectuée.",
+                "signalement_id": "1",
+                "material_ids": [],
+                "quantities": [],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(saved.status_code, 303)
+        with app.SessionLocal() as db:
+            signalement = db.get(app.PanneSignalement, 1)
+            intervention = db.get(app.Intervention, signalement.resolved_intervention_id)
+            self.assertEqual(signalement.status, "resolved")
+            self.assertEqual(signalement.claimed_by_technician_id, 1)
+            self.assertIsNotNone(intervention)
+            self.assertEqual(intervention.site, "Client 55")
+
+        tracking = self.client.get(tracking_url)
+        self.assertIn("Résolue", tracking.text)
 
     def test_saves_usage_and_rejects_insufficient_stock_atomically(self) -> None:
         response = self.submit_intervention(3, assisting_technician_id=2)
@@ -442,7 +540,7 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertIn('class="sidebar-toggle"', response.text)
         self.assertIn("Connexion technicien", response.text)
         self.assertIn(
-            '<a class="primary-action" href="/interventions/nouvelle">Panne résolue</a>',
+            '<a class="primary-action" href="/signalements/nouveau">Signaler une panne</a>',
             response.text,
         )
 

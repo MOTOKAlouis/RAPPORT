@@ -2,20 +2,26 @@
 {% block title %}Nouvelle intervention{% endblock %}
 {% block content %}
 <section class="page-heading">
-  <h1>Nouvelle intervention</h1>
+  <h1>{{ "Intervention après signalement" if signalement else "Nouvelle intervention" }}</h1>
   <p>Les champs marqués * sont obligatoires.</p>
 </section>
+{% if signalement %}
+<div class="notice">Cette intervention sera liée au signalement #{{ signalement.id }}. Vérifiez les informations et décrivez les travaux réalisés.</div>
+{% endif %}
 {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
 <form class="card form-stack" action="/interventions" method="post">
   <input type="hidden" name="token" value="{{ csrf_token }}">
+  {% if signalement %}<input type="hidden" name="signalement_id" value="{{ signalement.id }}">{% endif %}
   <label>Date de l’intervention *
     <input type="date" name="intervention_date" value="{{ today }}" required>
   </label>
   <label>Client / site *
-    <input type="text" name="site" maxlength="200" placeholder="Nom du client ou adresse du site" required>
+    <input type="text" name="site" maxlength="200" value="{{ signalement.site if signalement else '' }}" placeholder="Nom du client ou adresse du site" required>
   </label>
   <label>Commentaire terrain *
-    <textarea name="comment" rows="4" placeholder="Travaux réalisés, observations, suites à donner…" required></textarea>
+    <textarea name="comment" rows="4" placeholder="Travaux réalisés, observations, suites à donner…" required>{% if signalement %}Panne signalée : {{ signalement.description }}
+
+Résolution : {% endif %}</textarea>
   </label>
   <label>Technicien ayant apporté son aide (facultatif)
     <select name="assisting_technician_id">

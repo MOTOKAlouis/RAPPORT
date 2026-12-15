@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Signalements à traiter{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <h1>Signalements à traiter</h1>
+  <p>Après la réparation, enregistrez l’intervention depuis le signalement pour le clôturer.</p>
+</section>
+<div class="signalement-list">
+  {% for item in signalements %}
+  <article class="card signalement-card">
+    <div class="signalement-heading">
+      <div>
+        <p class="eyebrow">SIGNALEMENT #{{ item.id }}</p>
+        <h2>{{ item.site }}</h2>
+      </div>
+      <span class="signalement-status {{ item.status }}">
+        {{ "En attente" if item.status == "pending" else "En cours" }}
+      </span>
+    </div>
+    <p class="signalement-description">{{ item.description }}</p>
+    <dl class="signalement-summary">
+      <dt>Déclarant</dt><dd>{{ item.reporter_name or "Non précisé" }}</dd>
+      <dt>Téléphone</dt><dd><a href="tel:{{ item.reporter_phone }}">{{ item.reporter_phone }}</a></dd>
+      <dt>Signalée le</dt><dd>{{ item.created_at.strftime("%d/%m/%Y à %H:%M") }}</dd>
+      {% if item.claimed_by %}<dt>Pris en charge par</dt><dd>{{ item.claimed_by.name }}</dd>{% endif %}
+    </dl>
+    {% if item.status == "pending" %}
+    <form method="post" action="/techniciens/signalements/{{ item.id }}/prendre-en-charge">
+      <input type="hidden" name="token" value="{{ csrf_token }}">
+      <button class="button secondary" type="submit">Prendre en charge</button>
+    </form>
+    {% elif item.claimed_by_technician_id == request.session.get("technician_id") %}
+    <a class="button primary" href="/interventions/nouvelle?signalement_id={{ item.id }}">Enregistrer l’intervention</a>
+    {% endif %}
+  </article>
+  {% else %}
+  <div class="card"><p>Aucun signalement en attente. Merci !</p></div>
+  {% endfor %}
+</div>
+{% endblock %}

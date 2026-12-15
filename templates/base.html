@@ -11,7 +11,11 @@
     <aside class="sidebar no-print" id="sidebar" aria-label="Navigation principale">
       <a class="brand sidebar-brand" href="/">Interventions</a>
       <div class="sidebar-links">
+        {% if request.session.get("technician_id") %}
         <a class="primary-action" href="/interventions/nouvelle">Panne résolue</a>
+        {% else %}
+        <a class="primary-action" href="/signalements/nouveau">Signaler une panne</a>
+        {% endif %}
         {% if request.session.get("admin_id") %}
         <p class="sidebar-label">Administration</p>
         <a href="/admin">Tableau de bord</a>
@@ -19,6 +23,7 @@
         <a href="/admin/gestion">Gestion</a>
         {% elif request.session.get("technician_id") %}
         <p class="sidebar-label">Espace technicien</p>
+        <a href="/techniciens/signalements">Signalements à traiter</a>
         <a href="/techniciens/rapport">Rapport mensuel</a>
         <a href="/techniciens/interventions">Mes interventions</a>
         <a href="/techniciens/mot-de-passe">Mon mot de passe</a>

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Signaler une panne{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <h1>Signaler une panne</h1>
+  <p>Décrivez le problème pour que notre équipe technique puisse intervenir.</p>
+</section>
+<form class="card form-stack" action="/signalements" method="post">
+  <input type="hidden" name="token" value="{{ csrf_token }}">
+  <label>Votre nom (facultatif)
+    <input type="text" name="reporter_name" maxlength="120" autocomplete="name">
+  </label>
+  <label>Votre téléphone *
+    <input type="tel" name="reporter_phone" maxlength="40" autocomplete="tel" required>
+  </label>
+  <label>Client / site concerné *
+    <input type="text" name="site" maxlength="200" placeholder="Ex. Client 55" required>
+  </label>
+  <label>Description de la panne *
+    <textarea name="description" rows="5" maxlength="5000" placeholder="Ex. Le client n’a plus accès à Internet car un camion a coupé le câble." required></textarea>
+  </label>
+  <p class="muted">Après l’envoi, conservez le lien de suivi affiché pour consulter l’avancement. Aucun SMS ne sera envoyé.</p>
+  <button class="button primary" type="submit">Envoyer le signalement</button>
+</form>
+{% endblock %}

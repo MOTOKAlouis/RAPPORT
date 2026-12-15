@@ -119,6 +119,27 @@ class Intervention(Base):
     )
 
 
+class PanneSignalement(Base):
+    __tablename__ = "panne_signalements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reporter_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    reporter_phone: Mapped[str] = mapped_column(String(40))
+    site: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text)
+    tracking_token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    created_at: Mapped[datetime] = mapped_column(default=datetime.now)
+    claimed_by_technician_id: Mapped[int | None] = mapped_column(
+        ForeignKey("technicians.id"), nullable=True
+    )
+    resolved_intervention_id: Mapped[int | None] = mapped_column(
+        ForeignKey("interventions.id"), nullable=True
+    )
+    claimed_by: Mapped[Technician | None] = relationship()
+    resolved_intervention: Mapped[Intervention | None] = relationship()
+
+
 class Consumption(Base):
     __tablename__ = "consumptions"
 
@@ -327,8 +348,14 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 @app.get("/", include_in_schema=False)
-def home() -> RedirectResponse:
-    return RedirectResponse("/interventions/nouvelle", status_code=303)
+def home(request: Request) -> RedirectResponse:
+    if request.session.get("admin_id"):
+        destination = "/admin"
+    elif request.session.get("technician_id"):
+        destination = "/techniciens/signalements"
+    else:
+        destination = "/signalements/nouveau"
+    return RedirectResponse(destination, status_code=303)
 
 
 @app.get("/health", include_in_schema=False)
@@ -336,9 +363,143 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/signalements/nouveau", response_class=HTMLResponse)
+def new_signalement(request: Request) -> HTMLResponse:
+    return render(request, "signalement_form.html")
+
+
+@app.post("/signalements")
+def create_signalement(
+    request: Request,
+    token: str = Form(...),
+    reporter_name: str = Form(""),
+    reporter_phone: str = Form(...),
+    site: str = Form(...),
+    description: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    check_csrf(request, token)
+    reporter_name = reporter_name.strip() or None
+    reporter_phone = reporter_phone.strip()
+    site = site.strip()
+    description = description.strip()
+    if not reporter_phone or not site or not description:
+        raise HTTPException(
+            status_code=400,
+            detail="Le téléphone, le client / site et la description sont obligatoires.",
+        )
+    if (
+        (reporter_name is not None and len(reporter_name) > 120)
+        or len(reporter_phone) > 40
+        or len(site) > 200
+        or len(description) > 5000
+    ):
+        raise HTTPException(status_code=400, detail="Un des champs est trop long.")
+
+    tracking_token = secrets.token_urlsafe(32)
+    with db.begin():
+        db.add(
+            PanneSignalement(
+                reporter_name=reporter_name,
+                reporter_phone=reporter_phone,
+                site=site,
+                description=description,
+                tracking_token_hash=hashlib.sha256(
+                    tracking_token.encode("utf-8")
+                ).hexdigest(),
+            )
+        )
+    return RedirectResponse(
+        f"/signalements/suivi/{tracking_token}?nouveau=1", status_code=303
+    )
+
+
+@app.get("/signalements/suivi/{tracking_token}", response_class=HTMLResponse)
+def signalement_tracking(
+    request: Request, tracking_token: str, db: Session = Depends(get_db)
+) -> HTMLResponse:
+    token_hash = hashlib.sha256(tracking_token.encode("utf-8")).hexdigest()
+    signalement = db.scalar(
+        select(PanneSignalement).where(
+            PanneSignalement.tracking_token_hash == token_hash
+        )
+    )
+    if signalement is None:
+        raise HTTPException(status_code=404, detail="Signalement introuvable.")
+    status_labels = {
+        "pending": "En attente de prise en charge",
+        "in_progress": "En cours de résolution",
+        "resolved": "Résolue",
+    }
+    return render(
+        request,
+        "signalement_tracking.html",
+        signalement=signalement,
+        status_label=status_labels[signalement.status],
+    )
+
+
+@app.get("/techniciens/signalements", response_class=HTMLResponse)
+def technician_signalements(
+    request: Request, db: Session = Depends(get_db)
+) -> HTMLResponse:
+    require_technician(request, db)
+    signalements = db.scalars(
+        select(PanneSignalement)
+        .where(PanneSignalement.status != "resolved")
+        .order_by(PanneSignalement.created_at, PanneSignalement.id)
+    ).all()
+    return render(request, "technician_signalements.html", signalements=signalements)
+
+
+@app.post("/techniciens/signalements/{signalement_id}/prendre-en-charge")
+def claim_signalement(
+    request: Request,
+    signalement_id: int,
+    token: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    with db.begin():
+        technician = require_technician(request, db)
+        check_csrf(request, token)
+        signalement = db.scalar(
+            select(PanneSignalement)
+            .where(PanneSignalement.id == signalement_id)
+            .with_for_update()
+        )
+        if signalement is None:
+            raise HTTPException(status_code=404, detail="Signalement introuvable.")
+        if signalement.status != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail="Ce signalement a déjà été pris en charge ou résolu.",
+            )
+        signalement.status = "in_progress"
+        signalement.claimed_by_technician_id = technician.id
+    return RedirectResponse("/techniciens/signalements", status_code=303)
+
+
 @app.get("/interventions/nouvelle", response_class=HTMLResponse)
-def new_intervention(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+def new_intervention(
+    request: Request,
+    signalement_id: int | None = None,
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
     technician = require_technician(request, db)
+    signalement = None
+    if signalement_id is not None:
+        signalement = db.scalar(
+            select(PanneSignalement).where(
+                PanneSignalement.id == signalement_id,
+                PanneSignalement.status == "in_progress",
+                PanneSignalement.claimed_by_technician_id == technician.id,
+            )
+        )
+        if signalement is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Signalement introuvable ou non attribué à votre compte.",
+            )
     materials = db.scalars(select(Material).order_by(Material.label)).all()
     assisting_technicians = db.scalars(
         select(Technician)
@@ -354,6 +515,7 @@ def new_intervention(request: Request, db: Session = Depends(get_db)) -> HTMLRes
         today=date.today().isoformat(),
         error=request.query_params.get("erreur"),
         saved=None,
+        signalement=signalement,
     )
 
 
@@ -364,6 +526,7 @@ def save_intervention(
     intervention_date: str = Form(...),
     site: str = Form(...),
     comment: str = Form(...),
+    signalement_id: int | None = Form(None),
     assisting_technician_id: int | None = Form(None),
     material_ids: list[int] = Form(default=[]),
     quantities: list[int] = Form(default=[]),
@@ -384,6 +547,22 @@ def save_intervention(
                 status_code=400,
                 detail="Le site et le commentaire sont obligatoires.",
             )
+        signalement = None
+        if signalement_id is not None:
+            signalement = db.scalar(
+                select(PanneSignalement)
+                .where(
+                    PanneSignalement.id == signalement_id,
+                    PanneSignalement.status == "in_progress",
+                    PanneSignalement.claimed_by_technician_id == technician.id,
+                )
+                .with_for_update()
+            )
+            if signalement is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Ce signalement n’est plus disponible pour votre compte.",
+                )
         if any(quantity < 0 for quantity in quantities):
             raise HTTPException(
                 status_code=400,
@@ -420,6 +599,9 @@ def save_intervention(
         )
         db.add(intervention)
         db.flush()
+        if signalement is not None:
+            signalement.status = "resolved"
+            signalement.resolved_intervention_id = intervention.id
         for material_id, quantity in requested.items():
             if quantity == 0:
                 continue

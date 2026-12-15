@@ -53,3 +53,14 @@ fieldset{border:0;border-top:1px solid var(--line);padding:20px 0 0;margin:0}leg
 }
 .technician-interventions td{vertical-align:middle}
 .form-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.signalement-list{display:grid;gap:16px}
+.signalement-card h2{margin:0;font-size:20px}
+.signalement-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.signalement-heading .eyebrow{margin-bottom:5px}
+.signalement-status{padding:6px 10px;border-radius:20px;background:#fff3dc;color:#815500;font-size:12px;font-weight:700;white-space:nowrap}
+.signalement-status.in_progress{background:#edf3ff;color:#2049a7}
+.signalement-description{white-space:pre-wrap;overflow-wrap:anywhere}
+.signalement-summary{display:grid;grid-template-columns:max-content 1fr;gap:8px 14px;margin:18px 0;color:#475467;font-size:14px}
+.signalement-summary dt{font-weight:700}
+.signalement-summary dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.signalement-summary a{color:var(--blue)}

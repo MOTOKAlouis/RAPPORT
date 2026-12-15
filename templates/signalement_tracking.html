@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Suivi du signalement{% endblock %}
+{% block content %}
+<section class="card confirmation">
+  <div class="success-mark">✓</div>
+  <p class="eyebrow">SUIVI DU SIGNALEMENT</p>
+  <h1>Signalement #{{ signalement.id }}</h1>
+  {% if request.query_params.get("nouveau") %}
+  <div class="notice">Votre signalement a bien été transmis. Gardez cette adresse pour suivre son avancement.</div>
+  {% endif %}
+  <p>État : <strong>{{ status_label }}</strong></p>
+  <dl class="signalement-summary">
+    <dt>Client / site</dt>
+    <dd>{{ signalement.site }}</dd>
+    <dt>Panne signalée</dt>
+    <dd>{{ signalement.description }}</dd>
+    <dt>Signalée le</dt>
+    <dd>{{ signalement.created_at.strftime("%d/%m/%Y à %H:%M") }}</dd>
+  </dl>
+  <p class="muted">Gardez cette adresse pour consulter l’avancement. Les coordonnées du déclarant ne sont pas affichées sur cette page.</p>
+  <a class="button secondary" href="/signalements/nouveau">Signaler une autre panne</a>
+</section>
+{% endblock %}
