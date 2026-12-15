@@ -139,7 +139,7 @@ class InterventionFlowTests(unittest.TestCase):
         page = self.client.get("/signalements/nouveau")
         data = {
             "token": self.csrf(page),
-            "reporter_phone": "+33123456789",
+            "client_phone": "+33123456789",
             "site": "Client 55",
             "description": "Le camion a coupé le câble Internet.",
         }
@@ -156,7 +156,9 @@ class InterventionFlowTests(unittest.TestCase):
             line for line in page.text.splitlines() if 'name="reporter_name"' in line
         )
         self.assertNotIn("required", name_input)
-        self.assertIn('name="reporter_phone"', page.text)
+        self.assertIn("Téléphone du client *", page.text)
+        self.assertIn('name="client_phone"', page.text)
+        self.assertNotIn('name="reporter_phone"', page.text)
 
         submitted = self.submit_signalement()
         self.assertEqual(submitted.status_code, 303)
@@ -172,7 +174,8 @@ class InterventionFlowTests(unittest.TestCase):
         with app.SessionLocal() as db:
             signalement = db.query(app.PanneSignalement).one()
             self.assertEqual(signalement.reporter_name, "Déclarant test")
-            self.assertEqual(signalement.reporter_phone, "+33123456789")
+            self.assertEqual(signalement.client_phone, "+33123456789")
+            self.assertEqual(signalement.reporter_phone, "")
 
     def test_public_can_submit_signalement_without_a_name(self) -> None:
         submitted = self.submit_signalement(reporter_name=None)
@@ -195,6 +198,7 @@ class InterventionFlowTests(unittest.TestCase):
         queue = self.client.get("/techniciens/signalements")
         self.assertEqual(queue.status_code, 200)
         self.assertIn("Déclarant test", queue.text)
+        self.assertIn("Téléphone du client", queue.text)
         self.assertIn("+33123456789", queue.text)
         claim = self.client.post(
             "/techniciens/signalements/1/prendre-en-charge",

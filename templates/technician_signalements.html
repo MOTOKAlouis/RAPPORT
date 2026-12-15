@@ -20,7 +20,12 @@
     <p class="signalement-description">{{ item.description }}</p>
     <dl class="signalement-summary">
       <dt>Déclarant</dt><dd>{{ item.reporter_name or "Non précisé" }}</dd>
-      <dt>Téléphone</dt><dd><a href="tel:{{ item.reporter_phone }}">{{ item.reporter_phone }}</a></dd>
+      <dt>Téléphone du client</dt>
+      <dd>
+        {% if item.client_phone %}
+        <a href="tel:{{ item.client_phone }}">{{ item.client_phone }}</a>
+        {% else %}Non renseigné{% endif %}
+      </dd>
       <dt>Signalée le</dt><dd>{{ item.created_at.strftime("%d/%m/%Y à %H:%M") }}</dd>
       {% if item.claimed_by %}<dt>Pris en charge par</dt><dd>{{ item.claimed_by.name }}</dd>{% endif %}
     </dl>

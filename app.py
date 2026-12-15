@@ -124,7 +124,8 @@ class PanneSignalement(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     reporter_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    reporter_phone: Mapped[str] = mapped_column(String(40))
+    reporter_phone: Mapped[str] = mapped_column(String(40), default="")
+    client_phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
     site: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text)
     tracking_token_hash: Mapped[str] = mapped_column(String(64), unique=True)
@@ -199,6 +200,12 @@ def ensure_schema() -> None:
                     "INTEGER REFERENCES technicians(id)"
                 )
             )
+            connection.execute(
+                text(
+                    "ALTER TABLE panne_signalements "
+                    "ADD COLUMN IF NOT EXISTS client_phone VARCHAR(40)"
+                )
+            )
     elif engine.dialect.name == "sqlite":
         columns = {
             column["name"]
@@ -223,6 +230,18 @@ def ensure_schema() -> None:
                         "ALTER TABLE interventions "
                         "ADD COLUMN assisting_technician_id INTEGER "
                         "REFERENCES technicians(id)"
+                    )
+                )
+        signalement_columns = {
+            column["name"]
+            for column in inspect(engine).get_columns("panne_signalements")
+        }
+        if "client_phone" not in signalement_columns:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "ALTER TABLE panne_signalements "
+                        "ADD COLUMN client_phone VARCHAR(40)"
                     )
                 )
     else:
@@ -373,24 +392,24 @@ def create_signalement(
     request: Request,
     token: str = Form(...),
     reporter_name: str = Form(""),
-    reporter_phone: str = Form(...),
+    client_phone: str = Form(...),
     site: str = Form(...),
     description: str = Form(...),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     check_csrf(request, token)
     reporter_name = reporter_name.strip() or None
-    reporter_phone = reporter_phone.strip()
+    client_phone = client_phone.strip()
     site = site.strip()
     description = description.strip()
-    if not reporter_phone or not site or not description:
+    if not client_phone or not site or not description:
         raise HTTPException(
             status_code=400,
-            detail="Le téléphone, le client / site et la description sont obligatoires.",
+            detail="Le téléphone du client, le site et la description sont obligatoires.",
         )
     if (
         (reporter_name is not None and len(reporter_name) > 120)
-        or len(reporter_phone) > 40
+        or len(client_phone) > 40
         or len(site) > 200
         or len(description) > 5000
     ):
@@ -401,7 +420,7 @@ def create_signalement(
         db.add(
             PanneSignalement(
                 reporter_name=reporter_name,
-                reporter_phone=reporter_phone,
+                client_phone=client_phone,
                 site=site,
                 description=description,
                 tracking_token_hash=hashlib.sha256(
