@@ -1049,6 +1049,8 @@ def admin_signalements(
         message=(
             "Le signalement a été modifié."
             if request.query_params.get("modifie")
+            else "Le signalement a été supprimé."
+            if request.query_params.get("supprime")
             else None
         ),
     )
@@ -1108,6 +1110,23 @@ def admin_edit_signalement(
         signalement.site = site
         signalement.description = description
     return RedirectResponse("/admin/signalements?modifie=1", status_code=303)
+
+
+@app.post("/admin/signalements/{signalement_id}/supprimer")
+def admin_delete_signalement(
+    request: Request,
+    signalement_id: int,
+    token: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    with db.begin():
+        require_admin(request, db)
+        check_csrf(request, token)
+        signalement = db.get(PanneSignalement, signalement_id)
+        if signalement is None:
+            raise HTTPException(status_code=404, detail="Signalement introuvable.")
+        db.delete(signalement)
+    return RedirectResponse("/admin/signalements?supprime=1", status_code=303)
 
 
 @app.get("/admin/rapport", response_class=HTMLResponse)

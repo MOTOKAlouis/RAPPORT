@@ -64,3 +64,6 @@ fieldset{border:0;border-top:1px solid var(--line);padding:20px 0 0;margin:0}leg
 .signalement-summary dt{font-weight:700}
 .signalement-summary dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .signalement-summary a{color:var(--blue)}
+.signalement-admin-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.button.danger{background:#fff0ee;color:#a43428}
+.button.danger:hover{background:#ffe0dc}

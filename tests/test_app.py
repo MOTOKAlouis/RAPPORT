@@ -229,11 +229,59 @@ class InterventionFlowTests(unittest.TestCase):
         client = TestClient(app.app, follow_redirects=False)
         listing = client.get("/admin/signalements")
         edit = client.get("/admin/signalements/1/modifier")
+        public_page = client.get("/signalements/nouveau")
+        delete = client.post(
+            "/admin/signalements/1/supprimer",
+            data={"token": self.csrf(public_page)},
+            follow_redirects=False,
+        )
         self.assertEqual(listing.status_code, 303)
         self.assertEqual(listing.headers["location"], "/admin/login")
         self.assertEqual(edit.status_code, 303)
         self.assertEqual(edit.headers["location"], "/admin/login")
+        self.assertEqual(delete.status_code, 303)
+        self.assertEqual(delete.headers["location"], "/admin/login")
         client.close()
+
+    def test_admin_can_delete_signalement_without_deleting_intervention(self) -> None:
+        self.submit_signalement()
+        with app.SessionLocal.begin() as db:
+            intervention = app.Intervention(
+                technician_id=1,
+                date=app.date(2026, 12, 1),
+                site="Client 55",
+                comment="Intervention déjà enregistrée",
+            )
+            db.add(intervention)
+            db.flush()
+            signalement = db.get(app.PanneSignalement, 1)
+            signalement.status = "resolved"
+            signalement.resolved_intervention_id = intervention.id
+        self.login_admin()
+
+        listing = self.client.get("/admin/signalements")
+        self.assertIn("Supprimer", listing.text)
+        self.assertIn("confirm(", listing.text)
+        delete_url = "/admin/signalements/1/supprimer"
+        invalid_csrf = self.client.post(
+            delete_url,
+            data={"token": "invalid"},
+            follow_redirects=False,
+        )
+        self.assertEqual(invalid_csrf.status_code, 403)
+
+        deleted = self.client.post(
+            delete_url,
+            data={"token": self.csrf(listing)},
+            follow_redirects=False,
+        )
+        self.assertEqual(deleted.status_code, 303)
+        self.assertEqual(
+            deleted.headers["location"], "/admin/signalements?supprime=1"
+        )
+        with app.SessionLocal() as db:
+            self.assertIsNone(db.get(app.PanneSignalement, 1))
+            self.assertEqual(db.query(app.Intervention).count(), 1)
 
     def test_technician_claims_signalement_and_closes_it_with_an_intervention(self) -> None:
         submitted = self.submit_signalement()

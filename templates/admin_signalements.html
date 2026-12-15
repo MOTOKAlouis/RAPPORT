@@ -23,7 +23,15 @@
         </td>
         <td>{{ item.client_phone or "Non renseigné" }}</td>
         <td><span class="signalement-status {{ item.status }}">{{ status_labels[item.status] }}</span></td>
-        <td><a class="button secondary small" href="/admin/signalements/{{ item.id }}/modifier">Modifier</a></td>
+        <td>
+          <div class="signalement-admin-actions">
+            <a class="button secondary small" href="/admin/signalements/{{ item.id }}/modifier">Modifier</a>
+            <form method="post" action="/admin/signalements/{{ item.id }}/supprimer" onsubmit="return confirm('Supprimer définitivement ce signalement ? Son lien de suivi ne fonctionnera plus.');">
+              <input type="hidden" name="token" value="{{ csrf_token }}">
+              <button class="button danger small" type="submit">Supprimer</button>
+            </form>
+          </div>
+        </td>
       </tr>
       {% else %}
       <tr><td colspan="5">Aucun signalement enregistré.</td></tr>
