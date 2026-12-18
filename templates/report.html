@@ -107,6 +107,26 @@
   </div>
 </section>
 <section class="report-section">
+  <h2>Signalements non résolus</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Date du signalement</th><th>Client / site</th><th>Description</th><th>Statut</th></tr></thead>
+      <tbody>
+        {% for signalement in unresolved_signalements %}
+        <tr>
+          <td>{{ signalement.created_at.strftime("%d/%m/%Y %H:%M") }}</td>
+          <td>{{ signalement.site }}</td>
+          <td>{{ signalement.description }}</td>
+          <td>{{ signalement_status_labels.get(signalement.status, signalement.status) }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4">Aucun signalement non résolu.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="report-section">
   <h2>Commentaires & observations</h2>
   <div class="manager-comment">{{ manager_comment or "Aucun commentaire du responsable." }}</div>
   {% if not technician_view %}

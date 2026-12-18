@@ -1234,6 +1234,14 @@ def monthly_report_context(
         .where(Intervention.date >= start, Intervention.date < end)
         .order_by(Intervention.date, Intervention.id)
     ).all()
+    unresolved_signalements = db.scalars(
+        select(PanneSignalement)
+        .where(
+            PanneSignalement.status != "resolved",
+            PanneSignalement.created_at < datetime.combine(end, datetime.min.time()),
+        )
+        .order_by(PanneSignalement.created_at, PanneSignalement.id)
+    ).all()
     report = db.scalar(
         select(MonthlyReport).where(
             MonthlyReport.year == annee, MonthlyReport.month == mois
@@ -1348,6 +1356,11 @@ def monthly_report_context(
         "year": annee,
         "month": mois,
         "interventions": interventions,
+        "unresolved_signalements": unresolved_signalements,
+        "signalement_status_labels": {
+            "pending": "En attente",
+            "in_progress": "En cours de résolution",
+        },
         "totals": totals,
         "stock_history_complete": stock_history_complete,
         "tracking_start": tracking_start,

@@ -833,6 +833,18 @@ class InterventionFlowTests(unittest.TestCase):
 
     def test_monthly_report_requires_login_and_includes_saved_activity(self) -> None:
         self.submit_intervention(1)
+        self.submit_signalement()
+        self.submit_signalement()
+        self.submit_signalement()
+        with app.SessionLocal.begin() as db:
+            waiting = db.get(app.PanneSignalement, 1)
+            waiting.description = "Panne toujours en attente"
+            in_progress = db.get(app.PanneSignalement, 2)
+            in_progress.status = "in_progress"
+            in_progress.description = "Panne en cours de résolution"
+            resolved = db.get(app.PanneSignalement, 3)
+            resolved.status = "resolved"
+            resolved.description = "Panne déjà résolue"
         unauthenticated = TestClient(app.app, follow_redirects=False)
         self.assertEqual(unauthenticated.get("/admin/rapport").status_code, 303)
         login_page = self.client.get("/admin/login")
@@ -857,6 +869,11 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertIn("Matériel utilisé", report.text)
         self.assertIn("class=\"interventions-table\"", report.text)
         self.assertIn("Intervention de test", report.text)
+        self.assertIn("Signalements non résolus", report.text)
+        self.assertIn("Panne toujours en attente", report.text)
+        self.assertIn("En attente", report.text)
+        self.assertIn("Panne en cours de résolution", report.text)
+        self.assertNotIn("Panne déjà résolue", report.text)
         self.assertIn(
             "Câble test</td>\n        <td>m</td>\n        <td>5</td>\n        <td>0</td>\n        <td>1</td>\n        <td>4</td>",
             report.text,
