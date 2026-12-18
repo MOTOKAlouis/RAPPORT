@@ -463,6 +463,97 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertIn("ne peuvent pas être reconstitués", report.text)
         self.assertIn("30/11/2026", report.text)
 
+    def test_report_shows_logged_material_entries_when_opening_stock_is_unknown(self) -> None:
+        with app.SessionLocal.begin() as db:
+            material = app.Material(label="Matériel ajouté", unit="pièce", stock=7)
+            db.add(material)
+            db.flush()
+            db.add(
+                app.StockMovement(
+                    material_id=material.id,
+                    movement_type="adjustment",
+                    quantity_delta=7,
+                    effective_date=app.date(2026, 11, 30),
+                )
+            )
+        self.login_admin()
+
+        report = self.client.get("/admin/rapport?mois=11&annee=2026")
+        self.assertIn("ne peuvent pas être reconstitués", report.text)
+        self.assertIn(
+            "<td>Matériel ajouté</td>\n"
+            "        <td>pièce</td>\n"
+            "        <td>—</td>\n"
+            "        <td>7</td>\n"
+            "        <td>0</td>\n"
+            "        <td>—</td>",
+            report.text,
+        )
+
+    def test_report_counts_baseline_as_opening_stock_on_tracking_start(self) -> None:
+        with app.SessionLocal.begin() as db:
+            tracking = db.get(app.StockLedgerStart, 1)
+            tracking.started_on = app.date(2026, 12, 1)
+            baseline = db.query(app.StockMovement).filter_by(
+                movement_type="baseline"
+            ).one()
+            baseline.effective_date = app.date(2026, 12, 1)
+            intervention = app.Intervention(
+                technician_id=1,
+                date=app.date(2026, 12, 1),
+                site="Site avec consommation",
+                comment="Consommation du jour initial",
+            )
+            material = app.Material(
+                label="Matériel ajouté en cours de mois", unit="pièce", stock=7
+            )
+            db.add_all([intervention, material])
+            db.flush()
+            db.add_all(
+                [
+                    app.Consumption(
+                        intervention_id=intervention.id,
+                        material_id=1,
+                        quantity=2,
+                    ),
+                    app.StockMovement(
+                        material_id=1,
+                        movement_type="consumption",
+                        quantity_delta=-2,
+                        effective_date=app.date(2026, 12, 1),
+                        intervention_id=intervention.id,
+                    ),
+                    app.StockMovement(
+                        material_id=material.id,
+                        movement_type="adjustment",
+                        quantity_delta=7,
+                        effective_date=app.date(2026, 12, 5),
+                    ),
+                ]
+            )
+        self.login_admin()
+
+        report = self.client.get("/admin/rapport?mois=12&annee=2026")
+        self.assertNotIn("ne peuvent pas être reconstitués", report.text)
+        self.assertIn(
+            "<td>Câble test</td>\n"
+            "        <td>m</td>\n"
+            "        <td>5</td>\n"
+            "        <td>0</td>\n"
+            "        <td>2</td>\n"
+            "        <td>3</td>",
+            report.text,
+        )
+        self.assertIn(
+            "<td>Matériel ajouté en cours de mois</td>\n"
+            "        <td>pièce</td>\n"
+            "        <td>0</td>\n"
+            "        <td>7</td>\n"
+            "        <td>0</td>\n"
+            "        <td>7</td>",
+            report.text,
+        )
+
     def test_technician_is_warned_when_material_stock_is_empty(self) -> None:
         with app.SessionLocal.begin() as db:
             db.get(app.Material, 1).stock = 0
