@@ -1316,7 +1316,18 @@ def monthly_report_context(
                 "closing_stock": (
                     opening_stock + adjustments - used
                     if stock_history_complete
-                    else None
+                    else (
+                        reference_stock
+                        + sum(
+                            movement.quantity_delta
+                            for movement in material_movements
+                            if stock_reference_date is not None
+                            and stock_reference_date <= movement.effective_date < end
+                            and movement.movement_type != "baseline"
+                        )
+                        if stock_reference_date is not None
+                        else None
+                    )
                 ),
             }
         )

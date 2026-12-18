@@ -456,16 +456,19 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertIn('href="/techniciens/mot-de-passe"', profile.text)
         self.assertIn('href="/techniciens/profil"', profile.text)
 
-    def test_report_marks_pre_tracking_stock_balances_as_unavailable(self) -> None:
+    def test_report_shows_reference_stock_when_month_starts_before_tracking(self) -> None:
         self.login_admin()
         report = self.client.get("/admin/rapport?mois=11&annee=2026")
         self.assertEqual(report.status_code, 200)
-        self.assertIn("ne peuvent pas être reconstitués", report.text)
+        self.assertIn("stock d’ouverture du mois ne peut pas être reconstitué", report.text)
         self.assertIn("30/11/2026", report.text)
         self.assertIn("Stock de référence au 30/11/2026", report.text)
         self.assertIn(
             "<td>Câble test</td>\n"
             "        <td>m</td>\n"
+            "        <td>5</td>\n"
+            "        <td>0</td>\n"
+            "        <td>0</td>\n"
             "        <td>5</td>",
             report.text,
         )
@@ -486,14 +489,14 @@ class InterventionFlowTests(unittest.TestCase):
         self.login_admin()
 
         report = self.client.get("/admin/rapport?mois=11&annee=2026")
-        self.assertIn("ne peuvent pas être reconstitués", report.text)
+        self.assertIn("stock d’ouverture du mois ne peut pas être reconstitué", report.text)
         self.assertIn(
             "<td>Matériel ajouté</td>\n"
             "        <td>pièce</td>\n"
             "        <td>0</td>\n"
             "        <td>7</td>\n"
             "        <td>0</td>\n"
-            "        <td>—</td>",
+            "        <td>7</td>",
             report.text,
         )
 
@@ -508,7 +511,13 @@ class InterventionFlowTests(unittest.TestCase):
             material = app.Material(
                 label="Matériel ajouté en cours de période", unit="pièce", stock=7
             )
-            db.add(material)
+            intervention = app.Intervention(
+                technician_id=1,
+                date=app.date(2026, 12, 15),
+                site="Site avec sortie",
+                comment="Consommation après la référence",
+            )
+            db.add_all([material, intervention])
             db.flush()
             db.add(
                 app.StockMovement(
@@ -517,6 +526,30 @@ class InterventionFlowTests(unittest.TestCase):
                     quantity_delta=7,
                     effective_date=app.date(2026, 12, 12),
                 )
+            )
+            db.add(
+                app.StockMovement(
+                    material_id=1,
+                    movement_type="adjustment",
+                    quantity_delta=4,
+                    effective_date=app.date(2026, 12, 12),
+                )
+            )
+            db.add_all(
+                [
+                    app.Consumption(
+                        intervention_id=intervention.id,
+                        material_id=1,
+                        quantity=2,
+                    ),
+                    app.StockMovement(
+                        material_id=1,
+                        movement_type="consumption",
+                        quantity_delta=-2,
+                        effective_date=app.date(2026, 12, 15),
+                        intervention_id=intervention.id,
+                    ),
+                ]
             )
         self.login_admin()
 
@@ -530,12 +563,16 @@ class InterventionFlowTests(unittest.TestCase):
             "<td>Câble test</td>\n"
             "        <td>m</td>\n"
             "        <td>5</td>\n"
-            "        <td>0</td>",
+            "        <td>4</td>\n"
+            "        <td>2</td>\n"
+            "        <td>7</td>",
             report.text,
         )
         self.assertIn(
             "<td>Matériel ajouté en cours de période</td>\n"
             "        <td>pièce</td>\n"
+            "        <td>0</td>\n"
+            "        <td>7</td>\n"
             "        <td>0</td>\n"
             "        <td>7</td>",
             report.text,
@@ -814,7 +851,7 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertIn("Site de test", report.text)
         self.assertIn("Câble test", report.text)
         self.assertIn("Stock initial", report.text)
-        self.assertIn("Nouveau stock", report.text)
+        self.assertIn("Stock restant", report.text)
         self.assertIn("Client / site", report.text)
         self.assertIn("Commentaire terrain", report.text)
         self.assertIn("Matériel utilisé", report.text)
