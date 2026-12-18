@@ -20,17 +20,22 @@
   {% if not stock_history_complete %}
   <div class="notice error">
     L’historique fiable du stock commence le {{ tracking_start.strftime("%d/%m/%Y") if tracking_start else "—" }}.
-    Les stocks d’ouverture et de clôture de cette période ne peuvent pas être reconstitués; la quantité utilisée reste issue des interventions enregistrées.
+    {% if stock_reference_date %}
+    Les stocks d’ouverture et de clôture ne peuvent pas être reconstitués. Le stock de référence affiché correspond au {{ stock_reference_date.strftime("%d/%m/%Y") }}, et non au premier jour du mois.
+    {% else %}
+    Les stocks d’ouverture et de clôture de cette période ne peuvent pas être reconstitués.
+    {% endif %}
+    La quantité utilisée reste issue des interventions enregistrées.
   </div>
   {% endif %}
   <div class="table-wrap stock-summary"><table>
-    <thead><tr><th>Matériel</th><th>Unité</th><th>Stock initial</th><th>Entrées / ajustements nets</th><th>Sorties enregistrées</th><th>Nouveau stock</th></tr></thead>
+    <thead><tr><th>Matériel</th><th>Unité</th><th>{{ "Stock initial" if stock_history_complete or not stock_reference_date else "Stock de référence au " ~ stock_reference_date.strftime("%d/%m/%Y") }}</th><th>Entrées / ajustements nets</th><th>Sorties enregistrées</th><th>Nouveau stock</th></tr></thead>
     <tbody>
       {% for row in totals %}
       <tr>
         <td>{{ row.label }}</td>
         <td>{{ row.unit }}</td>
-        <td>{{ row.opening_stock if row.opening_stock is not none else "—" }}</td>
+        <td>{{ row.opening_stock if row.opening_stock is not none else (row.reference_stock if row.reference_stock is not none else "—") }}</td>
         <td>{{ row.adjustments if row.adjustments is not none else "—" }}</td>
         <td>{{ row.used }}</td>
         <td>{{ row.closing_stock if row.closing_stock is not none else "—" }}</td>

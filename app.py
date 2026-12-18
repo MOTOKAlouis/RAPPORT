@@ -1246,6 +1246,11 @@ def monthly_report_context(
     tracking = db.get(StockLedgerStart, 1)
     tracking_start = tracking.started_on if tracking else None
     stock_history_complete = tracking_start is not None and start >= tracking_start
+    stock_reference_date = (
+        tracking_start
+        if tracking_start is not None and start < tracking_start < end
+        else None
+    )
     consumption_totals = dict(
         db.execute(
             select(Consumption.material_id, func.coalesce(func.sum(Consumption.quantity), 0))
@@ -1269,6 +1274,16 @@ def monthly_report_context(
                 movement.effective_date == start
                 and movement.movement_type == "baseline"
             )
+        )
+        reference_stock = (
+            sum(
+                movement.quantity_delta
+                for movement in material_movements
+                if movement.movement_type == "baseline"
+                and movement.effective_date == stock_reference_date
+            )
+            if stock_reference_date is not None
+            else None
         )
         period_movements = [
             movement
@@ -1295,6 +1310,7 @@ def monthly_report_context(
                 "label": material.label,
                 "unit": material.unit,
                 "opening_stock": opening_stock if stock_history_complete else None,
+                "reference_stock": reference_stock,
                 "adjustments": adjustments,
                 "used": used,
                 "closing_stock": (
@@ -1324,6 +1340,7 @@ def monthly_report_context(
         "totals": totals,
         "stock_history_complete": stock_history_complete,
         "tracking_start": tracking_start,
+        "stock_reference_date": stock_reference_date,
         "technician_totals": technician_totals,
         "manager_comment": report.manager_comment if report else "",
         "issued_at": datetime.now().strftime("%d/%m/%Y %H:%M"),

@@ -462,6 +462,13 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertEqual(report.status_code, 200)
         self.assertIn("ne peuvent pas être reconstitués", report.text)
         self.assertIn("30/11/2026", report.text)
+        self.assertIn("Stock de référence au 30/11/2026", report.text)
+        self.assertIn(
+            "<td>Câble test</td>\n"
+            "        <td>m</td>\n"
+            "        <td>5</td>",
+            report.text,
+        )
 
     def test_report_shows_logged_material_entries_when_opening_stock_is_unknown(self) -> None:
         with app.SessionLocal.begin() as db:
@@ -483,10 +490,54 @@ class InterventionFlowTests(unittest.TestCase):
         self.assertIn(
             "<td>Matériel ajouté</td>\n"
             "        <td>pièce</td>\n"
-            "        <td>—</td>\n"
+            "        <td>0</td>\n"
             "        <td>7</td>\n"
             "        <td>0</td>\n"
             "        <td>—</td>",
+            report.text,
+        )
+
+    def test_report_shows_tracking_start_stock_as_labeled_reference(self) -> None:
+        with app.SessionLocal.begin() as db:
+            tracking = db.get(app.StockLedgerStart, 1)
+            tracking.started_on = app.date(2026, 12, 10)
+            baseline = db.query(app.StockMovement).filter_by(
+                movement_type="baseline"
+            ).one()
+            baseline.effective_date = app.date(2026, 12, 10)
+            material = app.Material(
+                label="Matériel ajouté en cours de période", unit="pièce", stock=7
+            )
+            db.add(material)
+            db.flush()
+            db.add(
+                app.StockMovement(
+                    material_id=material.id,
+                    movement_type="adjustment",
+                    quantity_delta=7,
+                    effective_date=app.date(2026, 12, 12),
+                )
+            )
+        self.login_admin()
+
+        report = self.client.get("/admin/rapport?mois=12&annee=2026")
+        self.assertIn("Stock de référence au 10/12/2026", report.text)
+        self.assertIn(
+            "et non au premier jour du mois",
+            report.text,
+        )
+        self.assertIn(
+            "<td>Câble test</td>\n"
+            "        <td>m</td>\n"
+            "        <td>5</td>\n"
+            "        <td>0</td>",
+            report.text,
+        )
+        self.assertIn(
+            "<td>Matériel ajouté en cours de période</td>\n"
+            "        <td>pièce</td>\n"
+            "        <td>0</td>\n"
+            "        <td>7</td>",
             report.text,
         )
 
